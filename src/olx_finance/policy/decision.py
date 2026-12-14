@@ -13,15 +13,14 @@ from olx_finance.contracts.policy import (
     EvaluationReferences,
 )
 from olx_finance.contracts.request import IdentityStatus, Request
-from olx_finance.contracts.retrieval import PaymentCandidate, RetrievalResult
+from olx_finance.contracts.retrieval import CoverageStatus, PaymentCandidate, RetrievalResult
 from olx_finance.contracts.verification import (
     CenterOrigin,
     IdentificationResult,
     IdentificationStatus,
 )
 
-from .clues import extract_clues
-from .verifier import _norm
+from .clues import extract_clues, protocol_key
 
 MAX_LISTED = 6
 
@@ -82,8 +81,12 @@ def decide(
     rid = request.request_id
     if request.requester.identity_status != IdentityStatus.RESOLVED:
         return _escalate(rid, DecisionReason.INVALID_IDENTITY)
-    for auth in authorizations.values():
-        if (auth.request_id, auth.snapshot) != (rid, retrieval.snapshot):
+    for candidate_id, auth in authorizations.items():
+        if (auth.request_id, auth.snapshot, auth.candidate_id) != (
+            rid,
+            retrieval.snapshot,
+            candidate_id,
+        ):
             raise ValueError("autorização de outro pedido ou snapshot")
     candidates = {c.candidate_id: c for c in retrieval.candidates}
     match identification.status:
@@ -96,7 +99,7 @@ def decide(
         case IdentificationStatus.CONCLUSIVE_ABSENCE:
             return _escalate(rid, DecisionReason.NO_MATCH)
         case _:
-            return _defective(request, interpretation, identification, candidates)
+            return _defective(request, interpretation, identification, candidates, retrieval)
 
 
 def _verified_protocol(candidate: PaymentCandidate) -> str | None:
@@ -148,7 +151,9 @@ def _ambiguous(rid, identification, candidates, authorizations) -> DecisionResul
     return _clarify(rid, DecisionReason.AMBIGUITY, protocols)
 
 
-def _defective(request, interpretation, identification, candidates) -> DecisionResult:
+def _defective(request, interpretation, identification, candidates, retrieval) -> DecisionResult:
+    if any(item.required and item.status == CoverageStatus.FAILED for item in retrieval.coverage):
+        return technical_failure(request.request_id)
     reason = DecisionReason.CONFLICT if identification.conflict_ids else DecisionReason.QUALITY
     clues = extract_clues(interpretation, request.requester.reference_at)
     plausible = [candidates[i] for i in identification.plausible_candidate_ids]
@@ -156,7 +161,7 @@ def _defective(request, interpretation, identification, candidates) -> DecisionR
         len(plausible) == 1
         and plausible[0].protocol
         and clues.protocols
-        and _norm(plausible[0].protocol) in clues.protocols
+        and protocol_key(plausible[0].protocol) in clues.protocols
     ):
         return _escalate(request.request_id, reason, None, (plausible[0].protocol,))
     return _escalate(request.request_id, reason)

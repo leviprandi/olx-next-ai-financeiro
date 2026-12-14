@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from olx_finance.contracts.interpretation import Contract
+from olx_finance.data.normalize import name
 
 _CENTER = re.compile(r"^[A-Z]{2,}(?:-[A-Z0-9]+)+$")
 
@@ -29,6 +30,10 @@ class OrgDirectory(Protocol):
     def center_owner(self, center_id: str) -> str | None:
         """Área dona do centro (mesmo vocabulário de ``department_id``), se cadastrada."""
         ...
+
+    def supplier_matches(
+        self, literal: str, supplier_id: str, *, approximate: bool
+    ) -> bool | None: ...
 
     def supplier_name(self, supplier_id: str) -> str | None:
         """Nome do fornecedor para o rascunho de envio; ausente usa o identificador."""
@@ -57,3 +62,7 @@ class InMemoryDirectory:
 
     def supplier_name(self, supplier_id: str) -> str | None:
         return self.names.get(supplier_id)
+
+    def supplier_matches(self, literal: str, supplier_id: str, *, approximate: bool) -> bool | None:
+        known = self.supplier_name(supplier_id)
+        return None if known is None else name(known) == name(literal)

@@ -12,6 +12,7 @@ from olx_finance.contracts.interpretation import (
     MentionStatus,
     Precision,
 )
+from olx_finance.data import normalize as norm
 
 
 class Compat(StrEnum):
@@ -43,6 +44,7 @@ class Clues:
     supplier_alternatives: bool = False
     tax_ids: list[str] = field(default_factory=list)
     centers: list[str] = field(default_factory=list)
+    material: list[Mention] = field(default_factory=list)
     unresolved: list[Clue] = field(default_factory=list)
 
     @property
@@ -51,7 +53,7 @@ class Clues:
 
     @property
     def discriminators(self) -> int:
-        return sum((self.has_supplier, bool(self.amounts), bool(self.dates)))
+        return sum((self.has_supplier, bool(self.amounts), bool(self.dates), bool(self.centers)))
 
 
 def _amount_range(mention: Mention) -> AmountRange | None:
@@ -61,13 +63,23 @@ def _amount_range(mention: Mention) -> AmountRange | None:
     return AmountRange(money.cents - money.tolerance_cents, money.cents + money.tolerance_cents)
 
 
+def protocol_key(value: str) -> str:
+    try:
+        return norm.protocol(value)
+    except ValueError:
+        return normalize_token(value)
+
+
 def extract_clues(interpretation: InterpretedRequest, reference_at: datetime) -> Clues:
     clues = Clues()
     for mention in interpretation.mentions:
+        if mention.precision == Precision.INFERRED:
+            continue
+        clues.material.append(mention)
         active = mention.status in (MentionStatus.AFFIRMED, MentionStatus.ALTERNATIVE)
         match mention.field:
             case Clue.PROTOCOL:
-                token = normalize_token(mention.literal)
+                token = protocol_key(mention.literal)
                 (clues.protocols if active else clues.excluded_protocols).add(token)
                 clues.protocols_alternative |= mention.status == MentionStatus.ALTERNATIVE
             case Clue.AMOUNT:

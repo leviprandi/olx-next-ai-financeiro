@@ -6,10 +6,18 @@ ou conflito sem registro de ``DataIssue``) interrompem com ``VerificationError``
 trata como escalonamento com o motivo indicado, nunca como envio.
 """
 
+from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from olx_finance.contracts.interpretation import Clue, Intent, InterpretedRequest
+from olx_finance.agent.temporal import parse_money, resolve_date
+from olx_finance.contracts.interpretation import (
+    Clue,
+    Intent,
+    InterpretedRequest,
+    MentionStatus,
+    Precision,
+)
 from olx_finance.contracts.policy import DecisionReason
 from olx_finance.contracts.request import Request
 from olx_finance.contracts.retrieval import (
@@ -30,8 +38,9 @@ from olx_finance.contracts.verification import (
     InvestigationLead,
     InvestigationReason,
 )
+from olx_finance.data import normalize as norm
 
-from .clues import Clues, Compat, date_matches, extract_clues
+from .clues import Clues, Compat, extract_clues, protocol_key
 from .directory import OrgDirectory, normalize_center
 
 CRITICAL_FIELDS = ("protocol", "supplier_id", "payment_date", "amount_cents")
@@ -62,7 +71,7 @@ def _present(fact) -> bool:
 
 def _valid_via(occurrence: PaymentOccurrence) -> bool:
     return occurrence.source.state != SourceState.QUARANTINED and all(
-        _present(getattr(occurrence, name)) for name in CRITICAL_FIELDS
+        _present(getattr(occurrence, name)) for name in (*CRITICAL_FIELDS, "copy_number")
     )
 
 
@@ -71,65 +80,15 @@ def _completeness(occurrence: PaymentOccurrence) -> int:
     return sum(_present(getattr(occurrence, name)) for name in names)
 
 
-def candidate_compat(candidate: PaymentCandidate, clues: Clues) -> Compat:
-    """Compatibilidade com os indícios objetivos; desconhecido nunca é incompatível."""
-    verdicts: list[Compat] = []
-    if clues.protocols or clues.excluded_protocols:
-        token = None if candidate.protocol is None else _norm(candidate.protocol)
-        if token is None:
-            verdicts.append(Compat.UNKNOWN)
-        elif token in clues.excluded_protocols and token not in clues.protocols:
-            verdicts.append(Compat.INCOMPATIBLE)
-        elif clues.protocols:
-            verdicts.append(Compat.COMPATIBLE if token in clues.protocols else Compat.INCOMPATIBLE)
-    amounts = [o.amount_cents.value for o in candidate.occurrences if _present(o.amount_cents)]
-    if amounts and (clues.amounts or clues.excluded_amounts):
-        if any(r.contains(a) for r in clues.excluded_amounts for a in amounts) and not (
-            any(r.contains(a) for r in clues.amounts for a in amounts)
-        ):
-            verdicts.append(Compat.INCOMPATIBLE)
-        elif clues.amounts:
-            hit = any(r.contains(a) for r in clues.amounts for a in amounts)
-            verdicts.append(Compat.COMPATIBLE if hit else Compat.INCOMPATIBLE)
-    elif clues.amounts:
-        verdicts.append(Compat.UNKNOWN)
-    days = [o.payment_date.value for o in candidate.occurrences if _present(o.payment_date)]
-    if days and (clues.dates or clues.excluded_dates):
-        if any(date_matches(clues.excluded_dates, d) for d in days) and not (
-            any(date_matches(clues.dates, d) for d in days)
-        ):
-            verdicts.append(Compat.INCOMPATIBLE)
-        elif clues.dates:
-            hit = any(date_matches(clues.dates, d) for d in days)
-            verdicts.append(Compat.COMPATIBLE if hit else Compat.INCOMPATIBLE)
-    elif clues.dates:
-        verdicts.append(Compat.UNKNOWN)
-    if Compat.INCOMPATIBLE in verdicts:
-        return Compat.INCOMPATIBLE
-    if verdicts and all(v == Compat.COMPATIBLE for v in verdicts):
-        return Compat.COMPATIBLE
-    return Compat.UNKNOWN
-
-
-def _norm(value: str) -> str:
-    from olx_finance.agent.temporal import normalize_token
-
-    return normalize_token(value)
-
-
 def _issue_relevant(issue: DataIssue, clues: Clues) -> bool:
-    """Defeito comprovadamente sem relação com o pedido não bloqueia; o resto, sim.
-
-    Convenção de escopo (a confirmar com o 1A): ``campo:valor``. Escopo ausente ou em outro
-    formato é desconhecido, portanto relevante (falsa unicidade seria pior que o bloqueio).
-    """
-    if issue.scope is None or ":" not in issue.scope:
+    """Escopo conhecido usa protocolo:<protocolo>; legado e desconhecido ficam abertos."""
+    key, _, value = (issue.scope or "").partition(":")
+    if key != Clue.PROTOCOL.value or not value:
         return True
-    key, _, value = issue.scope.partition(":")
-    value = _norm(value)
-    if key == Clue.PROTOCOL.value and clues.protocols:
-        return value in clues.protocols or clues.protocols_alternative
-    return True
+    token = protocol_key(value)
+    return (not clues.protocols or token in clues.protocols) and (
+        token not in clues.excluded_protocols or token in clues.protocols
+    )
 
 
 def _coverage_state(retrieval: RetrievalResult) -> tuple[bool, list[str]]:
@@ -140,10 +99,14 @@ def _coverage_state(retrieval: RetrievalResult) -> tuple[bool, list[str]]:
         r for r in required if r.status in (CoverageStatus.FAILED, CoverageStatus.PENDING)
     ]
     issue_ids = [i for r in incomplete for i in r.issue_ids]
-    if incomplete and not issue_ids:
+    if any(not item.issue_ids for item in incomplete):
         raise VerificationError(
             DecisionReason.TECHNICAL_FAILURE,
             "consulta obrigatória incompleta sem defeito registrado",
+        )
+    if not incomplete and not any(item.status == CoverageStatus.EXECUTED for item in required):
+        raise VerificationError(
+            DecisionReason.TECHNICAL_FAILURE, "sem consulta obrigatória executada"
         )
     return not incomplete, issue_ids
 
@@ -154,9 +117,10 @@ def select_via(candidate: PaymentCandidate, retrieval: RetrievalResult) -> Selec
     top_number = ordered[0].copy_number.value or 0
     group = [o for o in ordered if (o.copy_number.value or 0) == top_number]
     valid = [o for o in group if _valid_via(o)]
+    unknown_via = any(not _present(o.copy_number) for o in ordered)
     issues = {i.issue_id: i for i in retrieval.issues}
     registered = [issues[i] for i in candidate.issue_ids if i in issues]
-    if not valid:
+    if not valid or unknown_via:
         if not any(i.kind in _DEFECTS for i in registered):
             raise VerificationError(
                 DecisionReason.QUALITY, "via mais recente inválida sem defeito registrado"
@@ -240,9 +204,10 @@ class DeterministicVerifier:
                 continue
             if other.source.state == SourceState.QUARANTINED:
                 continue
-            if (other.supplier_id.value, other.amount_cents.value) != (
+            if (other.supplier_id.value, other.amount_cents.value, other.payment_date.value) != (
                 via.supplier_id.value,
                 via.amount_cents.value,
+                via.payment_date.value,
             ):
                 continue
             center = (
@@ -258,6 +223,94 @@ class DeterministicVerifier:
                 center_id=center, origin=CenterOrigin.EXPLICIT, evidence_refs=tuple(sorted(refs))
             )
         return None
+
+    def _matches(self, request, mention, candidate, via, retrieval):
+        literal = mention.literal
+        match mention.field:
+            case Clue.PROTOCOL:
+                return (
+                    None
+                    if candidate.protocol is None
+                    else protocol_key(literal) == protocol_key(candidate.protocol)
+                )
+            case Clue.SUPPLIER:
+                supplier = via.supplier_id.value
+                if supplier is None:
+                    return None
+                return self.directory.supplier_matches(
+                    literal,
+                    supplier,
+                    approximate=mention.precision in (Precision.APPROXIMATE, Precision.PARTIAL),
+                )
+            case Clue.TAX_ID:
+                if via.supplier_id.value is None:
+                    return None
+                try:
+                    return norm.tax_id(literal) == norm.tax_id(via.supplier_id.value)
+                except ValueError:
+                    return None
+            case Clue.COST_CENTER:
+                try:
+                    center = self.effective_center(candidate, via, retrieval).center_id
+                except VerificationError:
+                    return None
+                try:
+                    stated = norm.center(literal)
+                except ValueError:
+                    stated = normalize_center(literal)
+                return None if center is None or stated is None else center == stated
+            case Clue.DATE:
+                window = resolve_date(literal, request.requester.reference_at)
+                day = via.payment_date.value
+                return None if window is None or day is None else window.contains(day)
+            case Clue.AMOUNT:
+                money = parse_money(literal, approximate=mention.precision == Precision.APPROXIMATE)
+                cents = via.amount_cents.value
+                return (
+                    None
+                    if money is None or cents is None
+                    else (
+                        money.cents - money.tolerance_cents
+                        <= abs(cents)
+                        <= money.cents + money.tolerance_cents
+                    )
+                )
+
+    def _compatibility(
+        self, request, clues, candidate, retrieval, occurrences, *, ignore_center=False
+    ):
+        # Afirmações distintas são cumulativas. Alternativas do mesmo campo formam
+        # uma disjunção. Evidência desconhecida mantém a hipótese aberta.
+        outcomes = []
+        alternatives = defaultdict(list)
+        for mention in clues.material:
+            if ignore_center and mention.field == Clue.COST_CENTER:
+                continue
+            values = [
+                self._matches(request, mention, candidate, via, retrieval) for via in occurrences
+            ]
+            hit = True if True in values else None if None in values else False
+            if mention.status == MentionStatus.ALTERNATIVE:
+                alternatives[mention.field].append(hit)
+            elif mention.status == MentionStatus.AFFIRMED:
+                outcomes.append(hit)
+            else:
+                renewed = mention.status == MentionStatus.CORRECTED and any(
+                    other.field == mention.field
+                    and protocol_key(other.literal) == protocol_key(mention.literal)
+                    and other.status in (MentionStatus.AFFIRMED, MentionStatus.ALTERNATIVE)
+                    for other in clues.material
+                )
+                if not renewed:
+                    if True in values:
+                        outcomes.append(False if all(v is True for v in values) else None)
+                    else:
+                        outcomes.append(None if None in values else True)
+        for values in alternatives.values():
+            outcomes.append(True if True in values else None if None in values else False)
+        if False in outcomes:
+            return Compat.INCOMPATIBLE
+        return Compat.UNKNOWN if None in outcomes else Compat.COMPATIBLE
 
     # --- IDP-06 -----------------------------------------------------------------------
     def verify(
@@ -282,26 +335,35 @@ class DeterministicVerifier:
             built.verify_against(retrieval)
             return built
 
-        sufficient = self._sufficient(interpretation, clues)
+        sufficient = self._sufficient(clues)
         if interpretation.intent != Intent.RECEIPT or not sufficient:
             return result(IdentificationStatus.INSUFFICIENT_INFORMATION)
         complete, failed_issue_ids = _coverage_state(retrieval)
-        issues = {i.issue_id: i for i in retrieval.issues}
         plausible = [
-            c for c in retrieval.candidates if candidate_compat(c, clues) != Compat.INCOMPATIBLE
+            c
+            for c in retrieval.candidates
+            if self._compatibility(request, clues, c, retrieval, c.occurrences)
+            != Compat.INCOMPATIBLE
         ]
-        relevant = [i for i in retrieval.issues if _issue_relevant(i, clues)]
+        attached = {i for c in retrieval.candidates for i in c.issue_ids}
+        plausible_issues = {i for c in plausible for i in c.issue_ids}
+        # Um conflito material de protocolo explicitamente pedido continua relevante
+        # mesmo quando um dos indícios de conteúdo refuta todas as suas vias.
+        relevant = [
+            i
+            for i in retrieval.issues
+            if _issue_relevant(i, clues)
+            and (
+                i.issue_id not in attached
+                or i.issue_id in plausible_issues
+                or (i.kind == IssueKind.MATERIAL_CONFLICT and bool(clues.protocols))
+            )
+        ]
         gaps = [i.issue_id for i in relevant if i.kind in _DEFECTS] + failed_issue_ids
         conflicts = [i.issue_id for i in relevant if i.kind == IssueKind.MATERIAL_CONFLICT]
-        for candidate in plausible:
-            for issue_id in candidate.issue_ids:
-                if issues[issue_id].kind == IssueKind.MATERIAL_CONFLICT:
-                    conflicts.append(issue_id)
-                elif issues[issue_id].kind in _DEFECTS:
-                    gaps.append(issue_id)
         ids = [c.candidate_id for c in plausible]
         boundary = complete and not gaps and not conflicts
-        leads = list(self._leads(interpretation, clues, plausible, relevant))
+        leads = list(self._leads(clues, plausible, relevant))
         if not plausible:
             if boundary:
                 return result(IdentificationStatus.CONCLUSIVE_ABSENCE, boundary=True)
@@ -313,9 +375,19 @@ class DeterministicVerifier:
             )
         if len(plausible) >= 2:
             return result(IdentificationStatus.AMBIGUOUS, ids, boundary, gaps, conflicts, leads)
-        if interpretation.ambiguities and not clues.protocols:
+        alternative_fields = {
+            m.field for m in clues.material if m.status == MentionStatus.ALTERNATIVE
+        }
+        if len(alternative_fields) > 1 or (interpretation.ambiguities and not clues.protocols):
             return result(IdentificationStatus.INSUFFICIENT_INFORMATION, ids, leads=leads)
         if not boundary:
+            if any(issue.kind == IssueKind.MATERIAL_CONFLICT for issue in relevant):
+                leads.append(
+                    InvestigationLead(
+                        reason=InvestigationReason.OCCURRENCE_DISAGREEMENT,
+                        evidence_ref=ids[0],
+                    )
+                )
             return result(
                 IdentificationStatus.INCONCLUSIVE_DEFECT, ids, False, gaps, conflicts, leads
             )
@@ -327,6 +399,25 @@ class DeterministicVerifier:
                 IdentificationStatus.INCONCLUSIVE_DEFECT, ids, False, defect.issue_ids, (), leads
             )
         center = self.effective_center(candidate, via.occurrence, retrieval)
+        selected_compat = self._compatibility(
+            request, clues, candidate, retrieval, (via.occurrence,)
+        )
+        if selected_compat != Compat.COMPATIBLE:
+            only_unresolved_center = (
+                center.origin == CenterOrigin.UNDETERMINED
+                and any(m.field == Clue.COST_CENTER for m in clues.material)
+                and self._compatibility(
+                    request,
+                    clues,
+                    candidate,
+                    retrieval,
+                    (via.occurrence,),
+                    ignore_center=True,
+                )
+                == Compat.COMPATIBLE
+            )
+            if not only_unresolved_center:
+                return result(IdentificationStatus.INSUFFICIENT_INFORMATION, ids, leads=leads)
         if via.disagreement:
             leads.append(
                 InvestigationLead(
@@ -345,17 +436,14 @@ class DeterministicVerifier:
         )
 
     @staticmethod
-    def _sufficient(interpretation: InterpretedRequest, clues: Clues) -> bool:
-        """IDP-05: protocolo, ou ao menos duas dimensões entre fornecedor, valor e data."""
-        if clues.protocols and not clues.protocols_alternative:
-            return True
+    def _sufficient(clues: Clues) -> bool:
+        """Indício direto ou corroboração entre dimensões independentes."""
         if clues.protocols:
             return True
         return clues.discriminators >= 2
 
     @staticmethod
     def _leads(
-        interpretation: InterpretedRequest,
         clues: Clues,
         plausible: list[PaymentCandidate],
         relevant: Iterable[DataIssue],

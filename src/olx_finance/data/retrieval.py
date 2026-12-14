@@ -4,6 +4,7 @@ import sqlite3
 import time
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import date
 
 from rapidfuzz import fuzz, process
 
@@ -29,7 +30,7 @@ from . import normalize as norm
 from .query import COLUMNS, Range, normalize_clue
 from .store import FinancialStore, decode_occurrence, opaque, packed, snapshot_id
 
-QUERY_VERSION = "1a.1"
+QUERY_VERSION = "2.0"
 OCCURRENCE_COLUMNS = "occurrence_id,file_id,position,state,facts"
 # Parâmetro experimental de geração de hipóteses, com validação privada pendente.
 FUZZY_CUTOFF = 80
@@ -50,8 +51,18 @@ class Criterion:
             params.append(packed(literals))
         for value in self.values:
             if isinstance(value, Range):
+                if self.column == "amount_cents":
+                    low, high = sorted((abs(value.lower), abs(value.upper)))
+                    if value.lower <= 0 <= value.upper:
+                        low = 0
+                    options.append(f"({column} BETWEEN ? AND ? OR {column} BETWEEN ? AND ?)")
+                    params.extend((low, high, -high, -low))
+                    continue
                 options.append(f"{column} BETWEEN ? AND ?")
-                params.extend((value.lower, value.upper))
+                params.extend(
+                    part.isoformat() if isinstance(part, date) else part
+                    for part in (value.lower, value.upper)
+                )
         if self.equivalent_ids:
             options.append(f"{alias}supplier_id IN (SELECT value FROM json_each(?))")
             params.append(packed(self.equivalent_ids))
@@ -181,7 +192,10 @@ def relevant_gaps(db, criteria):
     else:
         where, params = clause(criteria, unknown=True)
     rows = db.execute(
-        f"SELECT occurrence_id,candidate_id FROM occurrences WHERE reason IS NOT NULL AND {where}",
+        "SELECT occurrence_id,candidate_id FROM occurrences WHERE occurrence_id IN ("
+        "SELECT occurrence_id FROM occurrences WHERE reason IS NOT NULL UNION "
+        "SELECT occurrence_id FROM issues WHERE occurrence_id IS NOT NULL) "
+        f"AND {where}",
         params,
     ).fetchall()
     issue_rows = db.execute(
@@ -214,6 +228,9 @@ def hydrate(db, candidates, gap_ids):
             (packed(sorted(candidates)),),
         ):
             issue = DataIssue.model_validate_json(payload)
+            protocol = occurrences[candidate][0].protocol.value
+            if issue.scope == candidate and protocol:
+                issue = issue.model_copy(update={"scope": f"protocolo:{protocol}"})
             issues[issue.issue_id] = issue
             candidate_issues[candidate].append(issue.issue_id)
     if gap_ids:
@@ -222,7 +239,7 @@ def hydrate(db, candidates, gap_ids):
             (packed(sorted(gap_ids)),),
         ):
             issue = DataIssue.model_validate_json(payload)
-            issues[issue.issue_id] = issue
+            issues.setdefault(issue.issue_id, issue)
     results = tuple(
         PaymentCandidate(
             candidate_id=candidate,
@@ -299,6 +316,13 @@ class SQLiteRetrieval:
             started=None,
             required=True,
         ):
+            if status == CoverageStatus.PENDING and not defects:
+                defects = (
+                    DataIssue(
+                        issue_id=opaque("is", request.request_id, snapshot, query),
+                        kind=IssueKind.LOOKUP_FAILURE,
+                    ),
+                )
             issues.update((item.issue_id, item) for item in defects)
             executed = status == CoverageStatus.EXECUTED
             coverage.append(
@@ -343,7 +367,6 @@ class SQLiteRetrieval:
                 issue = DataIssue(
                     issue_id=opaque("is", request.request_id, snapshot, query),
                     kind=IssueKind.LOOKUP_FAILURE,
-                    scope=query,
                 )
                 record(
                     query,
@@ -450,7 +473,6 @@ class SQLiteRetrieval:
                 issue = DataIssue(
                     issue_id=opaque("is", request.request_id, snapshot, "fornecedor"),
                     kind=IssueKind.LOOKUP_FAILURE,
-                    scope="fornecedor",
                 )
                 record(
                     "fornecedor",

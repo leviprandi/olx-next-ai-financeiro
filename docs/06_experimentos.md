@@ -381,3 +381,10 @@ investigados × 2 chamadas × 2,76 s + 0,20 s de backend, correção 10 % × 1,6
 2,66 s/pedido, 5h55 e 7h06 com margem, acima da meta de 2,88 s só com folga pequena. ETL,
 snapshot, persistência e concorrência integrada seguem sem medição. A taxa de investigação
 real depende dos defeitos reais do 1A.
+
+## Pacote 2 — Integração e confirmação sintética
+
+A bateria, os controles de liberação, a projeção e os comandos privados estão
+no [relatório do Pacote 2](11_pacote_2_integracao.md). A confirmação original
+volta a ser avaliada com o mesmo gabarito e com o prompt de exemplos do
+Pacote 0.

@@ -5,8 +5,10 @@ processando, concluido, falha. A conclusão grava resultado e estado na mesma tr
 então reexecutar ou retomar não duplica nem perde linhas.
 """
 
+import fcntl
 import hashlib
 import json
+import os
 import sqlite3
 from collections.abc import Iterable
 from contextlib import contextmanager
@@ -67,7 +69,26 @@ class StoredResult:
 
 class ExecutionStore:
     def __init__(self, path: str | Path, config: dict, *, allow_config_change: bool = False):
-        self.db = sqlite3.connect(str(path), isolation_level=None)
+        self._lease = None
+        if str(path) != ":memory:":
+            path = Path(path).resolve()
+            guard = path.with_name(path.name + ".worker.lock")
+            self._lease = os.open(guard, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            if self._lease is not None:
+                fcntl.flock(self._lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.db = sqlite3.connect(str(path), isolation_level=None)
+            try:
+                self._initialize(config, allow_config_change=allow_config_change)
+            except BaseException:
+                self.db.close()
+                raise
+        except BaseException:
+            if self._lease is not None:
+                os.close(self._lease)
+            raise
+
+    def _initialize(self, config, *, allow_config_change):
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
         digest = fingerprint(config)
@@ -79,9 +100,18 @@ class ExecutionStore:
                     (digest, json.dumps(config, sort_keys=True, default=str)),
                 )
             elif row[0] != digest:
-                if not allow_config_change:
+                if (
+                    not allow_config_change
+                    or self.db.execute("SELECT 1 FROM requests LIMIT 1").fetchone()
+                ):
                     raise ConfigurationMismatch("configuração congelada divergente")
-                self.db.execute("UPDATE run_meta SET value=? WHERE key='config'", (digest,))
+                self.db.executemany(
+                    "UPDATE run_meta SET value=? WHERE key=?",
+                    [
+                        (digest, "config"),
+                        (json.dumps(config, sort_keys=True, default=str), "config_json"),
+                    ],
+                )
         self.recover_interrupted()
 
     @contextmanager
@@ -141,7 +171,7 @@ class ExecutionStore:
 
     def complete(self, result: StoredResult, audit: dict, *, failed: str | None = None) -> None:
         with self._tx():
-            self.db.execute(
+            inserted = self.db.execute(
                 "INSERT OR IGNORE INTO results VALUES (?,?,?,?,?,?,?,?)",
                 (
                     result.request_id,
@@ -154,6 +184,8 @@ class ExecutionStore:
                     _now(),
                 ),
             )
+            if not inserted.rowcount:
+                return
             self.db.execute(
                 "UPDATE requests SET state=?, error_kind=?, updated_at=? WHERE request_id=?",
                 ("falha" if failed else "concluido", failed, _now(), result.request_id),
@@ -180,3 +212,6 @@ class ExecutionStore:
 
     def close(self) -> None:
         self.db.close()
+        if self._lease is not None:
+            os.close(self._lease)
+            self._lease = None

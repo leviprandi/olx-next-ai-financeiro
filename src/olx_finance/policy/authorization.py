@@ -8,6 +8,7 @@ from olx_finance.contracts.policy import AuthorizationResult, AuthorizationStatu
 from olx_finance.contracts.request import IdentityStatus, Request
 from olx_finance.contracts.retrieval import PaymentCandidate, RetrievalResult
 from olx_finance.contracts.verification import CenterOrigin
+from olx_finance.data.catalog import department as department_key
 
 from .directory import OrgDirectory, PolicyConfig, normalize_center
 from .verifier import DeterministicVerifier, VerificationError, _Defect, select_via
@@ -49,7 +50,9 @@ class CandidateAuthorizer:
             return outcome(AuthorizationStatus.INDETERMINATE, "centro_indeterminado")
         department = requester.department_id
         if normalize_center(center.center_id) == normalize_center(self.config.payroll_center):
-            allowed = department in self.config.payroll_departments
+            allowed = department_key(department) in {
+                department_key(area) for area in self.config.payroll_departments
+            }
             return outcome(
                 AuthorizationStatus.ALLOWED if allowed else AuthorizationStatus.DENIED,
                 "folha_rh_ou_financas" if allowed else "folha_outra_area",

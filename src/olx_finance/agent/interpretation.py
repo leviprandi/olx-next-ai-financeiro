@@ -96,8 +96,10 @@ class InterpretationOutcome:
     dropped: tuple[str, ...] = field(default=())
 
 
+_PROTOCOL = re.compile(r"\bPAG[- ]?\d{4}[- ]?\d{6}\b", re.I)
+_CNPJ_NUMERIC = re.compile(r"(?i)\bCNPJ[ :]+(\d{14})\b")
 _CNPJ = re.compile(r"\b\d{2}\.?\d{3}\.?\d{3}/\d{4}-?\d{2}\b")
-_CENTER = re.compile(r"\bCC-[A-Za-z0-9-]+\b")
+_CENTER = re.compile(r"\bCC[- ]?[A-Z]{2,12}[- ]?\d{2}\b", re.I)
 _MONEY_TEXT = re.compile(
     r"(?:R\$\s*\d[\d.]*(?:,\d+)?(?:\s*(?:mil|milh[aã]o|milh[oõ]es))?|\b\d+(?:[.,]\d+)?\s*(?:mil|milh[aã]o|milh[oõ]es)\b)",
     re.IGNORECASE,
@@ -236,7 +238,9 @@ def _evidence(item: _Item, group: list[_Item], text: str) -> str:
 def _recover_missing(items: list[_Item], text: str, repairs: list[str]) -> None:
     covered = [(i.start, i.start + len(i.literal)) for i in items]
     patterns = (
+        (Clue.PROTOCOL, _PROTOCOL),
         (Clue.TAX_ID, _CNPJ),
+        (Clue.TAX_ID, _CNPJ_NUMERIC),
         (Clue.COST_CENTER, _CENTER),
         (Clue.AMOUNT, _MONEY_TEXT),
         (Clue.DATE, _DATE_TEXT),
@@ -244,12 +248,13 @@ def _recover_missing(items: list[_Item], text: str, repairs: list[str]) -> None:
     )
     for clue, pattern in patterns:
         for match in pattern.finditer(text):
-            start, end = match.span()
+            group = 1 if pattern is _CNPJ_NUMERIC else 0
+            start, end = match.span(group)
             if clue == Clue.DATE and any(s <= start < e for s, e in covered):
                 continue
             if any(s < end and start < e for s, e in covered):
                 continue
-            literal = match.group(0)
+            literal = match.group(group)
             if clue == Clue.DATE and not RELATIVE_WORDS.fullmatch(literal):
                 if resolve_date(literal, _NOON) is None:
                     continue

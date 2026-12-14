@@ -467,8 +467,9 @@ def test_minimized_false_ambiguity_measure(store):
     ]
     metrics = measure(store, cases)
     assert metrics["pedidos_com_lacuna_relevante"] == 1
-    assert metrics["pedidos_em_que_escopo_excluiu_lacunas"] == 1
-    assert metrics["lacunas_excluidas_por_pedido_somadas"] == 1
+    # O campo inválido do terceiro protocolo também entra no contrafactual global.
+    assert metrics["pedidos_em_que_escopo_excluiu_lacunas"] == 2
+    assert metrics["lacunas_excluidas_por_pedido_somadas"] == 3
     assert "Aurora" not in json.dumps(metrics)
 
 

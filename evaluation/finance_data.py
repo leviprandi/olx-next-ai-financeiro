@@ -21,6 +21,16 @@ def inventory(store: FinancialStore) -> dict:
         check_integrity(db)
         return {
             "fontes": dict(db.execute("SELECT kind,count(*) FROM sources GROUP BY kind")),
+            "fontes_indisponiveis": dict(
+                db.execute(
+                    "SELECT s.kind,count(DISTINCT s.file_id) FROM sources s JOIN issues i "
+                    "ON i.file_id=s.file_id WHERE json_extract(i.payload,'$.kind')='fonte_indisponivel' "
+                    "GROUP BY s.kind"
+                )
+            ),
+            "ocorrencias_por_layout": dict(
+                db.execute("SELECT layout,count(*) FROM occurrences GROUP BY layout")
+            ),
             "ocorrencias": dict(
                 db.execute("SELECT state,count(*) FROM occurrences GROUP BY state")
             ),
@@ -68,7 +78,7 @@ def measure(store, cases):
     with store.read() as db:
         all_fragments = db.execute(
             "SELECT count(*) FROM issues WHERE "
-            "occurrence_id IN (SELECT occurrence_id FROM occurrences WHERE reason IS NOT NULL) "
+            "occurrence_id IS NOT NULL "
             "OR (occurrence_id IS NULL AND file_id IN (SELECT file_id FROM sources WHERE kind!='catalog'))"
         ).fetchone()[0]
         for request, interpretation in cases:

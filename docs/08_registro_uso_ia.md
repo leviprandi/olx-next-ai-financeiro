@@ -85,3 +85,14 @@ para implementar e testar os adaptadores, a base SQLite e a recuperação.
 O desenvolvimento e a sonda de latência usaram somente fixtures sintéticas.
 O candidato executará os diagnósticos privados quando autorizado.
 [Evidências e limitações](09_pacote_1a_dados.md).
+
+## Pacote 2 — Integração e avaliação sintética
+
+Codex integrou os históricos dos Pacotes 1A e 1B, a recuperação SQLite e a
+política determinística. O Ollama local reutilizou o Qwen 9B da DEV para a
+confirmação semântica congelada e a medição operacional separada. A rodada
+operacional inclui uma rejeição de schema provocada em fixture para medir a
+correção. Os resultados observados e as limitações estão no
+[relatório do Pacote 2](11_pacote_2_integracao.md). As execuções privadas
+continuam reservadas ao candidato. Não houve acesso a originais nem gastos
+adicionais.

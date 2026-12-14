@@ -30,6 +30,7 @@ from .parsers import Record, gap, txt, xml
 from .workbook import excel
 
 SCHEMA_VERSION = 1
+INGESTION_VERSION = "2"
 MAX_FILE = 96 * 1024 * 1024
 PARSERS = {".xml": xml, ".txt": txt, ".xlsx": excel}
 DIRECTORIES = {"xml": ".xml", "txt": ".txt", "excel": ".xlsx"}
@@ -158,7 +159,9 @@ def source_ref(file_id, position, state):
     return SourceRef(file_id=file_id, position=position, state=state)
 
 
-def add_issue(db, kind, code, *, source=None, candidate=None, occurrence=None, fields=()):
+def add_issue(
+    db, kind, code, *, source=None, candidate=None, occurrence=None, fields=(), protocol=None
+):
     issue = DataIssue(
         issue_id=opaque(
             "is",
@@ -172,7 +175,7 @@ def add_issue(db, kind, code, *, source=None, candidate=None, occurrence=None, f
         ),
         kind=kind,
         source=source,
-        scope=candidate,
+        scope=f"protocolo:{protocol}" if protocol else None,
         affected_fields=tuple(fields),
     )
     db.execute(
@@ -286,13 +289,17 @@ def add_record(db, file_id, record: Record, centers: set[str], catalog_available
             source=ref,
             candidate=candidate,
             occurrence=occurrence_id,
+            protocol=protocol,
             fields=tuple(fields),
         )
     defective = [
         key
         for key, item in fields.items()
         if item.quality in (Quality.INVALID, Quality.PARSE_FAILED)
-        or (key == "protocol" and protocol is None)
+        or (
+            key in {"protocol", "supplier_id", "payment_date", "amount_cents", "copy_number"}
+            and item.quality != Quality.PRESENT
+        )
     ]
     if defective and not record.reason:
         add_issue(
@@ -302,6 +309,7 @@ def add_record(db, file_id, record: Record, centers: set[str], catalog_available
             source=ref,
             candidate=candidate,
             occurrence=occurrence_id,
+            protocol=protocol,
             fields=tuple(defective),
         )
     if fields["supplier_id"].value and fields["supplier_name"].value:
@@ -423,8 +431,8 @@ def conflicts(db):
     columns = ("supplier_id", "payment_date", "amount_cents", "cost_center")
     counts = ",".join(f"count(DISTINCT {column})" for column in columns)
     having = " OR ".join(f"count(DISTINCT {column})>1" for column in columns)
-    for candidate, *totals in db.execute(
-        f"SELECT candidate_id,{counts} FROM occurrences WHERE protocol IS NOT NULL "
+    for candidate, protocol, *totals in db.execute(
+        f"SELECT candidate_id,protocol,{counts} FROM occurrences WHERE protocol IS NOT NULL "
         f"GROUP BY candidate_id HAVING {having}"
     ):
         fields = tuple(column for column, total in zip(columns, totals) if total > 1)
@@ -433,6 +441,7 @@ def conflicts(db):
             IssueKind.MATERIAL_CONFLICT,
             "valores_divergentes",
             candidate=candidate,
+            protocol=protocol,
             fields=fields,
         )
 
@@ -479,6 +488,7 @@ def build(root: Path, destination: Path, *, encodings: dict[str, str] | None = N
                 snapshot = opaque(
                     "snap",
                     str(SCHEMA_VERSION),
+                    INGESTION_VERSION,
                     packed(encodings),
                     packed(manifest),
                     packed(unavailable),
@@ -487,6 +497,7 @@ def build(root: Path, destination: Path, *, encodings: dict[str, str] | None = N
                     "INSERT INTO metadata VALUES (?,?)",
                     (
                         ("schema", str(SCHEMA_VERSION)),
+                        ("ingestion", INGESTION_VERSION),
                         ("snapshot", snapshot),
                     ),
                 )
@@ -516,6 +527,7 @@ def snapshot_id(db) -> str:
 class FinancialStore:
     def __init__(self, path: Path):
         self.path = path.resolve()
+        self.expected_snapshot: str | None = None
 
     @contextmanager
     def read(self):
@@ -529,6 +541,8 @@ class FinancialStore:
                 str(SCHEMA_VERSION),
             ):
                 raise ValueError("versao_financeira_incompativel")
+            if self.expected_snapshot is not None and snapshot_id(db) != self.expected_snapshot:
+                raise ValueError("snapshot financeiro alterado")
             yield db
         finally:
             db.close()

@@ -73,6 +73,10 @@ class BoundFinancialTools:
             raise ValueError("hipotese_fora_do_escopo")
         return self._grant("gap", coverage)
 
+    def supplier_in_scope(self, ref, allowed_ids):
+        grant = self._grants.get(ref)
+        return grant is not None and grant[0] == "supplier" and grant[1] in allowed_ids
+
     def context(self, evidence_refs=()):
         if any(ref not in self._grants for ref in evidence_refs):
             raise ValueError("referencia_fora_do_escopo")
@@ -109,8 +113,24 @@ class BoundFinancialTools:
                 except ValueError, OverflowError:
                     continue
 
+    def _coverage(self, ctx, query, started, *, candidates=(), issues=(), criteria=()):
+        return CoverageRecord(
+            request_id=ctx.request_id,
+            snapshot=ctx.snapshot,
+            query=query,
+            query_version=QUERY_VERSION,
+            required=False,
+            parameters=query_parameters(criteria),
+            status=CoverageStatus.EXECUTED,
+            candidate_count=len(candidates),
+            candidate_ids=tuple(item.candidate_id for item in candidates),
+            issue_ids=tuple(item.issue_id for item in issues),
+            duration_ms=(time.perf_counter_ns() - started) // 1_000_000,
+        )
+
     def resolver_fornecedor(self, args, ctx):
         self._check(ctx)
+        started = time.perf_counter_ns()
         name_key = norm.name(args.mention)
         try:
             tax_key = norm.tax_id(args.mention)
@@ -128,7 +148,13 @@ class BoundFinancialTools:
             SupplierHypothesis(supplier_id=supplier, evidence_ref=self._grant("supplier", supplier))
             for supplier in sorted(set(exact) | set(approximate))
         )
-        return InternalToolResult(suppliers=suppliers)
+        coverage = self._coverage(
+            ctx,
+            "investigacao_fornecedor",
+            started,
+            criteria=(Criterion("supplier_name", (name_key,)),),
+        )
+        return InternalToolResult(suppliers=suppliers, coverage=(coverage,))
 
     def buscar_pagamentos(self, args, ctx):
         self._check(ctx)
@@ -159,35 +185,45 @@ class BoundFinancialTools:
         issues = (*issues, *source_issues)
         for candidate in candidates:
             self._grant("candidate", candidate.candidate_id)
-        coverage = CoverageRecord(
-            request_id=ctx.request_id,
-            snapshot=ctx.snapshot,
-            query="investigacao_pagamentos",
-            query_version=QUERY_VERSION,
-            required=False,
-            parameters=query_parameters(criteria),
-            status=CoverageStatus.EXECUTED,
-            candidate_count=len(candidates),
-            candidate_ids=tuple(item.candidate_id for item in candidates),
-            issue_ids=tuple(item.issue_id for item in issues),
-            duration_ms=(time.perf_counter_ns() - started) // 1_000_000,
+        coverage = self._coverage(
+            ctx,
+            "investigacao_pagamentos",
+            started,
+            candidates=candidates,
+            issues=issues,
+            criteria=criteria,
         )
         return InternalToolResult(candidates=candidates, issues=issues, coverage=(coverage,))
 
     def consultar_ocorrencias(self, args, ctx):
         self._check(ctx)
+        started = time.perf_counter_ns()
         candidate = self._reference(ctx, args.candidate_ref, "candidate")
         with self.retrieval.store.read() as db:
             self._snapshot(db)
             candidates, issues = hydrate(db, {candidate}, ())
+        coverage = self._coverage(
+            ctx,
+            "investigacao_ocorrencias",
+            started,
+            candidates=candidates,
+            issues=issues,
+        )
         return InternalToolResult(
-            candidates=candidates, occurrences=candidates[0].occurrences, issues=issues
+            candidates=candidates,
+            occurrences=candidates[0].occurrences,
+            issues=issues,
+            coverage=(coverage,),
         )
 
     def consultar_lacunas(self, args, ctx):
         self._check(ctx)
+        started = time.perf_counter_ns()
         coverage = self._reference(ctx, args.hypothesis_ref, "gap")
+        with self.retrieval.store.read() as db:
+            self._snapshot(db)
         issues = tuple(
             issue for issue in self.result.issues if issue.issue_id in coverage.issue_ids
         )
-        return InternalToolResult(issues=issues, coverage=(coverage,))
+        audit = self._coverage(ctx, "investigacao_lacunas", started, issues=issues)
+        return InternalToolResult(issues=issues, coverage=(audit,))
