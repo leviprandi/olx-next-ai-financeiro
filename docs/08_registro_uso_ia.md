@@ -1,0 +1,78 @@
+# Registro incremental de uso de IA — Next AI | Grupo OLX
+
+## 13/12/2026 — Auditoria inicial dos materiais e dados
+
+**Ferramenta.** Codex (GPT-6) no workspace local, com comandos de sistema e scripts exploratórios Ruby. O leitor web e o Firecrawl foram utilizados somente para consultar a URL pública do desafio. Nenhum arquivo, registro individual ou dado potencialmente sensível da base foi transmitido ao Firecrawl ou a outra API externa.
+
+**Objetivo da sessão.** Produzir a auditoria técnica da base do case antes da escolha de solução, com inventário, evidências de integridade, avaliação das regras de negócio, caracterização do treino e investigação de Q01 a Q12.
+
+**Resumo do prompt.** Ler o diagnóstico e os materiais oficiais, verificar quantitativos e problemas nas seis fontes de dados operacionais (três formatos de comprovante e três canais de pedido), examinar os cadastros e todos os exemplos de treinamento, mapear riscos e registrar evidências quantitativas. Preservar os originais, restringir a avaliação sem rótulo a características gerais, manter a base local e evitar decisões definitivas de tecnologia ou implementação. Considerar a banca de 17/12/2026 às 10h e os prazos de 16/12 às 10h (interno) e 14h (oficial).
+
+**Análises executadas.** Integridade por SHA-256 e testes ZIP, inventário dos 2.182 membros, leitura dos documentos e das três abas cadastrais, teste estrito de XML e exploração por blocos, perfil de aridade e largura de TXT, inspeção estática de OOXML, cruzamentos por protocolo, fornecedor, centro, identidade e ID de pedido. Foram agregados os sinais textuais de integridade e distribuição, analisados os 200 rótulos e verificados exemplos de autorização, ambiguidade, vias e referências não localizadas. O relatório documenta os métodos, números e limites. [Relatório de auditoria](02_auditoria_dados.md)
+
+**Sugestões formuladas.** Distinguir ausências de falhas de leitura, preservar proveniência e conflitos, testar explicitamente a exceção de folha, verificar identidade a partir de contexto confiável e validar convenções de saída pública. A inspeção separou candidatos físicos, registros estruturados e protocolos distintos como critérios analíticos da sessão. Contagem de linhas como sinônimo de pagamentos, fallback automático para centros preenchidos inválidos, escolha arbitrária de cópia e interpretação da frequência do treino como prevalência real foram excluídos como critérios desta auditoria. Essas decisões operacionais do assistente não são aprovação do candidato.
+
+**Limitações encontradas.** O anexo de texto não pôde ser lido diretamente pelo ambiente; o candidato forneceu a missão em texto no chat. O arquivo da habilidade de planilhas estava inacessível e os XLSX foram inspecionados diretamente como OOXML. A primeira consulta web falhou e o Firecrawl retornou a página pública. A ferramenta Git local falhou por indisponibilidade das Command Line Tools, com checagem de caminhos e do `.gitignore` feita pelo sistema de arquivos. A leitura por blocos XML, a identificação de codificação legada e os sinais textuais são exploratórios. Não há gabarito para o conjunto de avaliação nem instrução oficial completa sobre precedência e campos de saída.
+
+**Revisão humana pendente.** Conferir os critérios de identificação frente às exceções de centro de custo e autorização, a classificação de achados e dúvidas abertas, o tratamento de referências em escalonamento e o conteúdo apto para publicação. Revisar amostras de XML recuperado e dos casos conflitantes antes de adotar critérios futuros. Nenhuma sugestão consta como aceita ou rejeitada pelo candidato nesta sessão.
+
+**Ações externas.** Nenhum commit, push, publicação ou comunicação foi realizado. Nenhuma dependência foi instalada, nenhum modelo ou stack do agente foi escolhido e nenhum agente foi implementado.
+
+
+## 13/12/2026 — Revisões e encerramento aprovado
+
+| Participante | Contribuição registrada | Natureza e resultado |
+| --- | --- | --- |
+| ChatGPT Work | Diagnóstico oficial inicial e pesquisa técnica e empresarial preliminar | Produziu insumos de requisitos, alternativas e critérios de investigação. A pesquisa continua preliminar. [Diagnóstico](01_Diagnostico_Inicial_Next_AI_OLX.md), [Pesquisa](04_pesquisa_tecnica.md) |
+| Claude Chat | Parecer independente sobre requisitos, riscos e alternativas | Recomendou investigar uma referência determinística e medir o valor incremental da IA. Recomendação pendente de deliberação. [Parecer](<Parecer independente — Case Next AI (Grupo OLX).md>) |
+| Codex local | Auditoria inicial e consolidação nesta missão | A entrada anterior preserva o escopo e os métodos originais. Nesta missão, corrigiu referências cruzadas, preservou scripts e cópia do diagnóstico, registrou as revisões e confirmou hashes dos artefatos preservados. A auditoria integral não foi reexecutada. [Encerramento](02_auditoria_dados.md#19-encerramento-da-auditoria-inicial) |
+| ChatGPT | Revisão crítica documental, metodológica e arquitetural e coordenação | Relatou reconciliar 11 indicadores com o inventário, sem acesso direto aos arquivos financeiros. Parecer favorável ao encerramento com ressalvas. [Ressalvas](02_auditoria_dados.md#19-encerramento-da-auditoria-inicial) |
+| ChatGPT Work | Revisão independente direcionada dos materiais oficiais e integridade | Relatou 2.182/2.182 arquivos conferidos, zero divergências de SHA-256 ou tamanho e integridade do ZIP e do diagnóstico. Não repetiu integralmente o processamento financeiro. Parecer favorável ao encerramento. [Revisões](02_auditoria_dados.md#19-encerramento-da-auditoria-inicial) |
+| Candidato | Aprovação formal de 13/12/2026 | Aprovou encerrar a auditoria com ressalvas, a divisão flexível de responsabilidades e o método de trabalho registrado no plano. Retém a responsabilidade por decisões finais, aprovações e publicação. [Plano](00_plano_execucao.md) |
+
+**Aprovado.** Documentos compartilhados como fonte de verdade, contratos claros, missões delimitadas e coordenação flexível com edição sem concorrência no mesmo arquivo. Encerramento com verificações futuras direcionadas. Implementação condicionada à aprovação arquitetural. Mensagens à organização e operações de publicação dependem de autorização explícita.
+
+**Pendente.** Deliberação das regras complementares, seleção de arquitetura e stack, tratamento dos conflitos de dados, formato seguro de saída, avaliação interna e participação da IA em tempo de execução. Os pareceres são insumos de revisão e suas sugestões técnicas seguem pendentes.
+
+**Não adotado nesta etapa.** Claude Projects como coordenador autônomo. Infraestrutura complexa de agentes, skills, hooks ou automações permanece condicionada a necessidade demonstrada.
+
+
+## 14/12/2026 — Ratificação das regras de negócio
+
+| Participante | Contribuição registrada |
+| --- | --- |
+| ChatGPT | Coordenou as seis deliberações, consolidou as 36 decisões e julgou criticamente o parecer independente. Confrontou o parecer com o texto oficial disponível, incluindo a observação sobre Finanças |
+| Claude Chat | Revisou independentemente as regras da v0.1 e propôs ajustes e correções. O parecer não consultou diretamente o texto original da política. O confronto posterior com a política foi feito pelo ChatGPT |
+| Codex, Missão 03 | Executou E2, E3, E4, E5 e E7 com foco nos exemplos rotulados. Registrou denominadores, observações e limites |
+| Codex, Missão 03.1 | Inspecionou nove casos representativos, descartou a falsa divergência de valor no par verificado e preservou os três scripts da Missão 03 com README e verificação sintática |
+| Candidato | Aprovou as 36 decisões preliminares e REV-01 a REV-07, aceitou as evidências complementares e ratificou expressamente a versão consolidada em 14/12/2026. A inspeção dos registros exemplificados foi realizada pelo Codex |
+
+- **Aceitas.** As sete revisões na redação consolidada, incluindo a leitura de RN01/RN02 para Finanças, a distinção entre referências no artefato de avaliação e no rascunho e a precedência que exige conjunto comprovadamente delimitado para negativa geral.
+- **Aceitas em parte ou sob condição.** A recuperação verificável foi aprovada conceitualmente, com critérios técnicos sujeitos a testes. A meia unidade de precisão foi aceita como hipótese experimental. A comparação incremental de IA em AVL-04 continua condicionada ao prazo e à preservação dos entregáveis obrigatórios.
+- **Não adotadas.** A aceitação automática das sugestões do parecer, a adoção de tolerância monetária universal com base na amostra e a interpretação de REV-02 como autorização de transferir dados. A ratificação não concede aprovação de arquitetura, tecnologia ou implementação.
+
+[Regras ratificadas](03_regras_negocio.md) · [Errata e evidências](02_auditoria_dados.md#20-errata-de-14122026--leitura-de-centavos-com-sinal) · [Scripts da Missão 03](auditoria/scripts/missao_03/README.md)
+
+## 14/12/2026 — Pesquisas, arquitetura, revisão independente e autorização de engenharia
+
+| Participante | Contribuição registrada |
+| --- | --- |
+| ChatGPT / pesquisa aprofundada | Pesquisas de modelos locais e alternativas externas/híbridas, arquitetura agentiva e engenharia de dados; análises documentais, sem benchmark local ou resultados experimentais novos |
+| ChatGPT coordenação | Quatro rodadas D01–D34, consolidação v1.0, correção D02/D13 e simplicidade D32 na v1.1, análise crítica do parecer e consolidação v1.2; preparação da missão do Pacote 0 |
+| Claude Chat | Revisão independente final dos documentos 05/03/00, política e layouts: aprovado com ressalvas não impeditivas; sem acesso direto ao portal, README, auditoria 02, pesquisas ou conversa de coordenação. Encaminhamentos A–D e observações registrados no 05 v1.2 |
+| Candidato | Ratificou as 34 decisões, encaminhamentos do parecer e autorizou Pacote 0 às 16h44. Preparou a conta DEV devprojeto, verificou permissões e operação dos agentes, inicializou Git com commit vazio; worktrees pendentes |
+
+**Privacidade e evidência histórica.** A auditoria e Missões 03/03.1 usaram Codex no workspace local sobre dados do case. A afirmação anterior sobre não transmissão ao Firecrawl ou outra API externa registra a informação disponível à época; execução local de comandos não comprova inferência local nem permite determinar quais conteúdos, se algum, foram encaminhados ao serviço de inferência do agente de programação. Não há auditoria de tráfego ou comprovação independente de ausência ou ocorrência de exposição específica. Da ratificação em diante, os agentes de programação trabalham exclusivamente na conta DEV sem acesso aos dados privados, segundo as verificações relatadas pelo candidato. Inferência do agente financeiro e execução real locais, sem transmissão de registros a serviços externos. Relatórios para agentes externos minimizados e revisados.
+
+**Estado:** arquitetura encerrada; nenhum benchmark, teste de implementação, worktree ou integração novos comprovados. A preparação inicial relatada não é auditoria completa. As versões originais e os pareceres permanecem preservados. Modelos de programação escolhidos pelo candidato: GPT-6.2 Sol Medium e Claude Sonnet 5.5 Medium; níveis superiores somente quando necessário. Não confundir com modelos financeiros ainda a selecionar. A autorização do Pacote 0 não equivale a autorização de publicação, pushes ou transmissão de dados.
+
+## 14/12/2026 — Engenharia sintética do Pacote 0
+
+O Codex preparou o ambiente Python 3.14 e os contratos compartilhados, validou
+os mocks e executou inferência Ollama local com casos sintéticos. O candidato
+autorizou os commits locais das atividades do pacote no repositório OLX.
+Para o benchmark foram usados pesos públicos e servidor em loopback com cloud
+desativada, sem login. O congelamento da base rotulada e o benchmark de
+desenvolvimento foram preparados para execução privada pelo candidato.
+Os resultados, ajustes do oráculo, limitações e comandos de reprodução são
+registrados no [relatório de experimentos](06_experimentos.md).

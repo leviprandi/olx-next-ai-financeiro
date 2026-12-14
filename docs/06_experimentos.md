@@ -1,0 +1,268 @@
+# Pacote 0 — Engenharia, benchmark e execução privada
+
+## Ambiente e escopo verificados
+
+Em 14/12/2026, na conta `devprojeto` e no repositório OLX autorizado, o
+histórico acessível continha o commit inicial vazio `869a85d`. A área de código
+listava os cinco documentos fornecidos e metadados do Git/macOS. A inspeção de
+nomes, tipos e histórico inicial encontrou apenas arquivos previstos e nenhum
+link simbólico na árvore de código. As verificações de separação entre contas
+continuam as relatadas pelo candidato em D32.
+
+Fontes presentes: Missão do Pacote 0, plano vigente, regras v1.0, arquitetura
+v1.2 e registro de IA. Faltam na DEV as cópias revisadas de
+`politica_atendimento.md`, `dicionario_layouts.md` e do README oficial da base.
+Os contratos usam 03 v1.0/05 v1.2. A leitura literal dos formatos e sua
+confrontação com os parsers dependem do material autorizado.
+
+Ollama cliente e servidor 0.40.22 e Apple Git 2.50.1 reutilizados. Python
+convencional 3.14.11 e uv 0.13.15 foram preparados na pasta ignorada
+`.tooling/`. A resolução e instalação do lockfile funcionaram em arm64, com
+Ruff 0.17.7, pytest 9.2.0, Pydantic 2.14.4, lxml 6.2.1, openpyxl 3.1.5,
+defusedxml 0.7.1 e RapidFuzz 3.14.7. Em DEV, o uv incluiu o atalho
+`~/.local/bin/python3.14` para seu Python gerenciado e o Ollama gerou seu par
+de chaves local padrão na primeira inicialização. Pesos, ambiente virtual e
+telemetria descartável ficam fora do Git. As execuções foram sintéticas, com
+servidor em loopback, `OLLAMA_NO_CLOUD=1`, confirmação de digest e quantização
+e sem uso de login. O download de pesos públicos foi a operação de rede de
+modelos. Seguem as verificações de isolamento e privacidade dos gates posteriores.
+
+## Contratos e responsabilidades
+
+| Arquivo em `src/olx_finance/contracts/` | Fronteira e escopo |
+| --- | --- |
+| `request.py`, `interpretation.py` | Contexto de identidade e referência temporal confiáveis. Interpretação exige evidência literal, com precisão, negação/correção, ambiguidade e ausência. |
+| `retrieval.py` | Codex/1A. Ocorrências físicas, centavos inteiros assinados, agrupamento por protocolo verificável, registro de qualidade e defeitos, cobertura tipada e snapshot. `PaymentRetrieval.retrieve(request, interpretation)` executa o plano obrigatório. |
+| `verification.py` | Claude Code/1B. `IdentificationVerifier.verify(request, interpretation, retrieval)` declara um dos cinco estados IDP-06 e devolve conjunto plausível, delimitação comprovada, via quando determinada, centro R1 com origem e evidências, lacunas e conflitos. |
+| `tools.py` | 1A oferece as quatro operações de leitura em `FinancialTools`; 1B controla o escopo, os indícios, as hipóteses e as referências antes de executá-las. `InternalToolResult` guarda evidência restrita e `LLMToolView` contém somente resumos autorizados do mesmo pedido e snapshot, até 20. Ausência de resumo é inconclusiva. |
+| `policy.py` | Claude Code/1B. Autorização por candidato no escopo do pedido/snapshot. Decisão interna com motivo e referências já permitidas. `PredictionRow` valida a estrutura de PRI-03/04/R2, formato da lista, um arquivo para protocolo inequívoco, rascunho e segurança das células. |
+
+O verificador deve verificar o plano obrigatório, a qualidade do snapshot
+e a delimitação semântica. `verify_against` valida integridade referencial de
+candidatos, ocorrências e defeitos. Motivos investigáveis fechados são hipóteses
+de fornecedor distinguíveis, indícios estruturados concorrentes, divergência
+entre ocorrências e lacuna relevante com escopo pesquisável. Cada motivo vem
+com referência à evidência. O roteador recebe apenas oportunidades permitidas,
+potencialmente úteis, e orçamento. A decisão fundamentada, a falta de progresso
+útil e o orçamento esgotado encerram a investigação. O modelo recebe apenas
+o catálogo de argumentos e a visão minimizada. A política de autorização,
+a resolução R1, a seleção da via, os templates, a proveniência das referências
+emitidas, a ordem dos protocolos e os 7.800 IDs são implementados e testados
+nos pacotes responsáveis. O Codex mantém contratos, dependências, configuração
+e integração.
+
+## Reproduzir em DEV
+
+A partir da raiz do repositório, o uv local e seu cache podem ser usados
+também nas worktrees desta conta. Quando executar a partir de uma worktree,
+atribua a `repo_dev` o caminho da raiz original.
+
+```sh
+repo_dev=/Users/devprojeto/Projetos/OLX_Case_NextIA_Financeiro
+export UV_CACHE_DIR="$repo_dev/.tooling/uv-cache"
+export UV_PYTHON_INSTALL_DIR="$repo_dev/.tooling/python"
+"$repo_dev/.tooling/bin/uv" sync --locked --offline
+"$repo_dev/.tooling/bin/uv" run --locked --offline pytest -q
+"$repo_dev/.tooling/bin/uv" run --locked --offline ruff check .
+"$repo_dev/.tooling/bin/uv" run --locked --offline ruff format --check .
+```
+
+Com o Ollama da conta DEV, inicie uma instância em porta livre, usando o
+repositório de modelos já preparado. Confirme no terminal do servidor
+`Ollama cloud disabled: true` e o endereço em loopback antes dos testes.
+Para repetir as execuções de concorrência 2, inicie o servidor com a
+configuração abaixo. Use o mesmo contexto e limite de geração ao comparar
+candidatos. Fixe o perfil e a tag antes de abrir a confirmação.
+
+```sh
+OLLAMA_NO_CLOUD=1 OLLAMA_HOST=127.0.0.1:11437 OLLAMA_NUM_PARALLEL=2 \
+  OLLAMA_MODELS="$repo_dev/.tooling/ollama-models" ollama serve
+```
+
+```sh
+digest_9b=56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90
+PYTHONPATH=src .venv/bin/python -m evaluation.benchmark --port 11437 \
+  --model qwen3.5:9b-q4_K_M --digest "$digest_9b" --suite triagem \
+  --profile exemplos --context 2048 --predict 384 --concurrency 2
+PYTHONPATH=src .venv/bin/python -m evaluation.tool_probe --port 11437 \
+  --model qwen3.5:9b-q4_K_M --digest "$digest_9b" --context 4096 --predict 256
+```
+
+A triagem revisada tem 30 textos sintéticos distintos. A confirmação tem 60
+textos distintos e separados da triagem, com classes análogas e léxico
+diferente. Ela reusa a família de casos sintéticos, portanto não demonstra
+generalização a pedidos reais. As métricas usam como denominador todos os
+pedidos tentados. A nota semântica exige os campos, literais, precisão e estados
+esperados. O código usa apenas resultados agregados e separa o aquecimento.
+
+### Catálogo de defeitos para os pacotes seguintes
+
+Os contratos e testes do Pacote 0 usam ocorrências sintéticas, inclusive
+centavos negativos, centro originalmente vazio, cobertura interrompida,
+propostas inválidas, autorização fora do escopo e CSV injetável. Para 1A/1B, os
+casos ratificados em D27 incluem XML com bloco válido e trecho de escopo
+indeterminado, linha TXT deslocada e largura fixa com sinal, célula XLSX com
+fórmula e alias, centro explícito inválido, conflito entre vias, identidade
+ambígua e permissões mistas. Construir as fixtures de parser a partir dos
+layouts revisados, sem copiar registros reais. O Pacote 0 valida o tipo
+monetário assinado. A regressão de parsing da representação em largura fixa
+pertence a 1A.
+
+## Execução privada pelo candidato
+
+Após revisão, prepare uma cópia local do código versionado em diretório
+privado na conta pessoal pelo procedimento manual de transferência já aceito
+pelo candidato. Transfira somente código e documentação revisados, por exemplo
+um arquivo de `git archive HEAD` criado na DEV e movido manualmente pelo
+candidato. Exclua da transferência a pasta `.tooling/`, o clone com histórico,
+a base e os artefatos de execução. Prepare uv e o Python fixado nessa conta
+com `uv sync --locked`. Separe a árvore de código das pastas privadas de
+entrada, execução e saída. Mantenha a sessão pessoal fora do acesso dos agentes.
+Use a instalação pessoal do Ollama com o modelo local verificado, loopback e
+cloud desativada. Confirme no terminal do servidor e use seu digest real.
+Execute download de dependências ou pesos públicos antes de acessar os
+pedidos. O código privado recusa execução na conta DEV.
+
+A entrada de congelamento é um CSV privado em UTF-8 com cabeçalho
+`Id_pedido,acao,grupo,texto`. Monte esse recorte de exatamente 200 rótulos
+na conta pessoal, a partir dos originais revisados, com `acao` em
+`enviar`, `pedir_informacao` ou `escalar`. Atribua o mesmo `grupo` a
+pedidos correlatos, inclusive paráfrases ou referências ligadas ao mesmo
+pedido. O script une também textos iguais após normalização, preserva
+componentes transitivos e busca aproximação estratificada 120/80. Registra a
+versão, semente e SHA-256 da entrada somente no manifesto privado. A reserva
+foi examinada na auditoria anterior e continua sendo avaliação interna
+com exposição histórica. Calibre somente na partição de desenvolvimento.
+O split é exclusivo por diretório, com marcador de conclusão criado após os
+dois artefatos. Se houver falha parcial, revise em privado e use destino novo.
+
+Substitua os caminhos abaixo pelos caminhos privados locais e a tag e o
+digest pelos do modelo escolhido. Rode o segundo comando somente após
+congelamento e escolha do modelo. A amostra de desenvolvimento é de até 20
+pedidos. O runner usa somente o arquivo de amostra, sem ler a reserva.
+Métricas semânticas privadas requerem `--gold "$gold_privado"` com um objeto
+JSON indexado pelos IDs **da amostra**, usando o schema de
+`InterpretedRequest` e as evidências do pedido. Sem essas anotações, saem
+validade estrutural/literal, latência e distribuição das ações de origem.
+Rótulo da ação, por si só, não serve como gabarito de interpretação.
+
+```sh
+rotulos_privados=/caminho/privado/rotulos-agrupados.csv
+split_privado=/caminho/privado/runtime/split-p0
+eventos_privados=/caminho/privado/runtime/eventos-p0.csv
+PYTHONPATH=src uv run --locked --offline python -m evaluation.private_run congelar \
+  --labels "$rotulos_privados" --output "$split_privado"
+PYTHONPATH=src uv run --locked --offline python -m evaluation.private_run benchmark \
+  --split "$split_privado" --port 11437 --model "$modelo_local" --digest "$digest_local" \
+  --profile exemplos --context 2048 --predict 384
+PYTHONPATH=src uv run --locked --offline python -m evaluation.private_run diagnostico \
+  --events "$eventos_privados"
+```
+
+O diagnóstico recebe CSV privado com cabeçalho `acao,defeito,excecao,tempo_ms`
+e agrega as classes permitidas. Classes desconhecidas viram categorias
+genéricas; nenhum valor bruto ou traceback entra no relatório. O diagnóstico
+recebe eventos de execução já produzidos privadamente. Antes de compartilhar
+a saída agregada, revise-a. Manifesto de IDs, amostra, anotações, eventos e
+tudo que contiver detalhes ficam na conta pessoal, fora do Git.
+
+## Resultados medidos
+
+Mac16,8 com Apple M4 Pro, CPU de 14 núcleos, 24 GiB de RAM, Metal e 17,8 GiB
+disponíveis ao runtime. Ollama 0.40.22. Pesos Q4_K_M verificados localmente:
+
+- `qwen3.5:9b-q4_K_M` — `56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90`.
+- `qwen3.5:4b-q4_K_M` — `d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04`.
+- S5 Nano Q4_K_M pendente de identificador público verificável ou tag local
+  com digest. A confirmação foi executada com o melhor resultado semântico
+  disponível na triagem.
+
+Perfil `exemplos` p0-3 e fixture p0-2, contexto 2.048, até 384 tokens de
+saída, thinking desativado, temperatura 0, seed 42, timeout 120 s e
+concorrência 2.
+
+| Modelo e conjunto | Válidos com evidência | Acerto integral | Falhas de interpretação | Lote medido | Média / p50 / p95 por pedido | Pedidos/s | Memória Ollama / VRAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen 9B, triagem | 29/30 | 16/30 | 1 | 39,66 s | 2,33 / 1,89 / 3,97 s | 0,756 | 4,49 / 4,49 GiB |
+| Qwen 4B, triagem | 23/30 | 12/30 | 7 | 23,81 s | 1,43 / 1,40 / 2,44 s | 1,260 | 2,98 / 2,98 GiB |
+| Qwen 9B, confirmação | 55/60 | 32/60 | 5 | 76,29 s | 2,25 / 2,30 / 4,02 s | 0,786 | 4,49 / 4,49 GiB |
+
+| Modelo e conjunto | Intenção | Menções | Precisão | Estados | Ausências | Ambiguidade | Tokens entrada / saída | Aquecimento total / carga |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen 9B, triagem | 29/30 | 23/30 | 20/30 | 19/30 | 23/30 | 27/30 | 10.549 / 1.173 | 2,17 / 1,04 s |
+| Qwen 4B, triagem | 20/30 | 17/30 | 14/30 | 15/30 | 20/30 | 21/30 | 10.549 / 1.088 | 1,49 / 0,78 s |
+| Qwen 9B, confirmação | 54/60 | 45/60 | 39/60 | 38/60 | 45/60 | 54/60 | 21.156 / 2.340 | 3,22 / 2,05 s |
+
+A pontuação de menção exige os literais esperados de forma estrita. Precisão
+e estado carregam a exigência de acerto da menção correspondente. O formato
+compacto deriva ausências da lista validada. O acerto integral exige todos
+os critérios. Os acertos do 9B orientaram a escolha para confirmação
+experimental. O 4B teve maior vazão, mais falhas e menos acertos integrais.
+
+A primeira inferência fria em DEV levou 6,41 s e falhou na validação. O
+primeiro processo de triagem encerrou na consulta de telemetria após
+interrupção do servidor. O runner passou a gravar agregados parciais e a
+preservar a telemetria do modelo também em caso de falha estrutural. No
+reteste, o perfil completo p0-1 fez 30 tentativas em 214,14 s, com 0/30
+válidas, p50 de 6,33 s, p95 de 14,03 s e 0,140 pedido/s. As primeiras
+três tentativas aquecidas ocorreram em 23,19 s. O formato compacto p0-2,
+com contexto 2.048, passou a 17/30 válidas a 0,575 pedido/s em série e
+0,619 com concorrência 2. Essa rodada inicial repetia o texto sem indícios
+três vezes e trocava valor/CNPJ no oráculo semântico. Suas medidas de
+latência e estrutura são preliminares. A comparação semântica da tabela
+usa a fixture corrigida e os prompts congelados de cada rodada.
+
+Sonda de ferramentas do 9B: 5/6 comportamentos esperados. Quatro argumentos
+válidos executados no mock, uma abstenção esperada e uma proposta inválida
+rejeitada. Total 16,56 s, média 2,76 s, p50 2,58 s, p95 4,51 s.
+Tokens de entrada/saída 5.145/192. Sonda sequencial, thinking desativado,
+contexto 4.096 e saída até 256 tokens, com carga máxima reportada de 1,09 s.
+A sonda mede chamadas sintéticas. Fluxo integrado e autorização independente
+serão verificados nos pacotes responsáveis.
+
+Evidência agregada retida em `.tooling/`: `triagem-qwen-9b.jsonl`,
+`triagem-qwen-9b-compacto.jsonl`, `triagem-qwen-9b-c2.jsonl`,
+`triagem-qwen-9b-exemplos.jsonl`, `triagem-qwen-4b.jsonl`,
+`confirmacao-p0.jsonl` e `sonda-qwen-9b.jsonl`. Para reproduzir a
+confirmação congelada, use o comando de triagem do 9B com
+`--suite confirmacao`. Para reproduzir a contingência, use o mesmo comando
+de triagem com a tag e o digest do 4B.
+
+## Projeção de 8.000 pedidos
+
+A interpretação usa o tempo de parede sob concorrência na confirmação
+(`76,2879 s / 60 = 1,2715 s/pedido`). Uma correção usa a mesma duração
+como hipótese. Cada chamada investigativa usa `2,7597 s` da sonda
+como proxy. A duração é `8.000 × (interpretação + taxa de correção × duração
+da correção + taxa de investigação × chamadas adicionais × duração da chamada
++ backend)`. Acrescentamos 20% à duração calculada e uma hora de validação.
+A coluna de 15/12 usa 22h como referência operacional para a meta técnica
+da noite. Os horários-limite em BRT foram truncados ao minuto.
+
+| Hipótese de correção, investigação e backend | s efetivos/pedido | Duração estimada | Duração com 20% | Início máximo para 16/12 às 10h | Início máximo para 15/12 às 22h |
+| --- | ---: | ---: | ---: | --- | --- |
+| 10% corrigidos, 15% × 2 chamadas, 0,20 s/pedido | 2,427 | 5h23min32s | 6h28min15s | 16/12 02h31 | 15/12 14h31 |
+| 30% corrigidos, 30% × 3 chamadas, 0,40 s/pedido | 4,537 | 10h04min53s | 12h05min52s | 15/12 20h54 | 15/12 08h54 |
+
+Correção real, prevalência, ETL, snapshot, persistência, backend e concorrência
+integrada seguem pendentes de medição. Os 2,88 s/pedido de D25 são a referência
+de planejamento. Uma projeção dentro do prazo depende das hipóteses indicadas.
+A pontuação semântica e a ausência de validação fim a fim mantêm o lote
+privado oficial suspenso até os gates posteriores.
+
+## Gates de engenharia
+
+- **Ambiente e precondições da DEV.** Verificados dentro do escopo da
+  missão. As cópias revisadas das fontes oficiais listadas no início deste
+  relatório seguem pendentes para confrontar a política e implementar os layouts.
+- **Contratos e mocks.** 16 testes pytest passaram, incluindo integração
+  mínima das interfaces e separação das visões de dados. Ruff, formatação
+  e reprodução offline com lockfile passaram.
+- **Benchmark.** Triagens Qwen, contingência e confirmação sintética
+  executadas. S5 e benchmark de desenvolvimento privado pendentes.
+- **Split.** Congelamento e diagnóstico exercitados com fixtures.
+  Os 200 rótulos oficiais dependem da execução privada do candidato.
+- **Baseline e Pacotes 1A/1B.** Gate técnico exige worktrees verificadas
+  na mesma referência-base, com autoria e integração delimitadas. A
+  abertura dos pacotes depende da coordenação. A pendência documental de
+  1A é a cópia revisada do dicionário de layouts.
