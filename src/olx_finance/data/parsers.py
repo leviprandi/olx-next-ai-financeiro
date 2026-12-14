@@ -1,0 +1,410 @@
+"""Adaptadores de comprovantes. Posições são relativas ao arquivo inventariado."""
+
+import codecs
+import csv
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from io import StringIO
+
+from lxml import etree
+
+from .normalize import Unreadable, name
+
+FIELDS = ("protocol", "date", "amount", "name", "tax_id", "center", "method", "destination", "copy")
+PIPE = ("date", "name", "tax_id", "amount", "method", "center", "protocol", "copy", "destination")
+FIXED = (
+    ("date", 8),
+    ("amount", 13),
+    ("tax_id", 14),
+    ("name", 40),
+    ("center", 10),
+    ("protocol", 14),
+    ("method", 3),
+    ("copy", 1),
+)
+
+
+@dataclass(frozen=True)
+class Record:
+    position: str
+    layout: str
+    fields: dict[str, str | None] = field(default_factory=dict)
+    state: str = "intact"
+    reason: str | None = None
+    implicit_copy: bool = False
+
+
+def gap(position: str, layout: str, reason: str, *, truncated: bool = False) -> Record:
+    return Record(position, layout, state="truncated" if truncated else "gap", reason=reason)
+
+
+def text_encoding(data: bytes) -> tuple[str, str]:
+    for bom, encoding in (
+        (codecs.BOM_UTF8, "utf-8-sig"),
+        (codecs.BOM_UTF16_LE, "utf-16"),
+        (codecs.BOM_UTF16_BE, "utf-16"),
+    ):
+        if data.startswith(bom):
+            return data.decode(encoding), encoding
+    try:
+        return data.decode("utf-8"), "utf-8"
+    except UnicodeDecodeError:
+        # CP1252 é compatível com Latin-1 fora de C1. C1 é ambíguo e requer declaração.
+        if any(0x80 <= byte <= 0x9F for byte in data):
+            raise ValueError("codificacao_ambigua") from None
+        return data.decode("latin-1"), "latin-1"
+
+
+ALIASES = {
+    "protocol": ("protocolo", "id protocolo", "nr protocolo", "numero protocolo", "protocol"),
+    "date": (
+        "data",
+        "data pagamento",
+        "data do pagamento",
+        "data de pagamento",
+        "dt pagamento",
+        "dt pgto",
+        "date",
+    ),
+    "amount": ("valor", "valor pago", "valor pagamento", "valor do pagamento", "vlr", "amount"),
+    "name": ("favorecido", "fornecedor", "nome", "beneficiario", "nome favorecido", "razao social"),
+    "tax_id": ("cnpj", "cnpj fornecedor", "cnpj favorecido", "documento fornecedor"),
+    "center": ("centro custo", "centro de custo", "cc", "cod cc"),
+    "method": ("forma", "tipo", "forma pagamento", "meio pagamento", "modalidade"),
+    "destination": ("conta", "conta destino", "conta de destino", "codigo barras"),
+    "copy": ("via", "n via", "numero via", "segunda via"),
+    "issued_at": ("emitido", "data emissao", "emissao"),
+}
+HEADINGS = {alias: key for key, aliases in ALIASES.items() for alias in aliases}
+
+
+def headings(values) -> tuple[str | None, ...] | None:
+    columns = tuple(HEADINGS.get(name(str(cell))) if cell is not None else None for cell in values)
+    known = [column for column in columns if column]
+    if len(known) >= 3 and {"protocol", "date", "amount"} & set(known):
+        if len(set(known)) == len(known):
+            return columns
+    return None
+
+
+def delimited_rows(source: str, delimiter: str):
+    reader = csv.reader(StringIO(source, newline=""), delimiter=delimiter, strict=True)
+    end = 0
+    while True:
+        start = end + 1
+        try:
+            cells = next(reader)
+        except StopIteration:
+            return
+        except csv.Error:
+            yield f"linhas:{start}-fim", None
+            return
+        end = reader.line_num
+        position = f"linha:{start}" if end == start else f"linhas:{start}-{end}"
+        yield position, cells
+
+
+def txt(data: bytes, *, encoding: str | None = None) -> Iterator[Record]:
+    if encoding:
+        text = data.decode(encoding)
+    else:
+        text, encoding = text_encoding(data)
+    if any(ord(c) < 32 and c not in "\r\n\t" for c in text):
+        yield gap("arquivo", "txt", "caractere_controle")
+        return
+    lines = text.splitlines()
+    first = next((line for line in lines if line.strip()), "")
+    if not first:
+        yield gap("arquivo", "txt", "arquivo_vazio")
+        return
+    if ";" in first:
+        rows = delimited_rows(text, ";")
+        columns = None
+        for position, cells in rows:
+            layout = f"txt_semicolon:{encoding}"
+            if cells is None:
+                yield gap(position, layout, "csv_malformado", truncated=True)
+            elif cells and any(cells):
+                if columns is None:
+                    columns = headings(cells)
+                    if columns is None:
+                        yield gap(f"{position}-fim", layout, "cabecalho_desconhecido")
+                        return
+                elif len(cells) == len(columns):
+                    yield Record(position, layout, {k: v for k, v in zip(columns, cells) if k})
+                else:
+                    yield gap(position, layout, "colunas_deslocadas")
+    elif "|" in first:
+        layout = f"txt_pipe:{encoding}"
+        for position, cells in delimited_rows(text, "|"):
+            if cells is None:
+                yield gap(position, layout, "csv_malformado", truncated=True)
+            elif cells and any(cells):
+                if len(cells) == len(PIPE):
+                    yield Record(position, layout, dict(zip(PIPE, cells)))
+                else:
+                    yield gap(position, layout, "colunas_deslocadas")
+    else:
+        layout = f"txt_fixed:{encoding}"
+        for number, line in enumerate(re.split(r"\r\n|\n|\r", text), 1):
+            if line.strip():
+                position = f"linha:{number}"
+                if len(line) != 103:
+                    yield gap(position, layout, "largura_invalida", truncated=len(line) < 103)
+                else:
+                    offset = 0
+                    values = {}
+                    for key, width in FIXED:
+                        values[key] = line[offset : offset + width]
+                        offset += width
+                    yield Record(position, layout, values)
+
+
+XML_RECORDS = {"pagamento", "Registro"}
+# Lexer de fronteiras: comentários, CDATA, PI e aspas consomem tokens completos.
+# Validação, entidades e leitura de cada campo ficam inteiramente com lxml.
+TOKENS = re.compile(
+    r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|"
+    r"</?[A-Za-z_][\w.:-]*(?:[^<>\x22\x27]|\x22[^\x22]*\x22|\x27[^\x27]*\x27)*>|[^<]+",
+    re.S,
+)
+TAG = re.compile(r"<(/?)([A-Za-z_][\w.:-]*)")
+XML_DECL = re.compile(r"""^\ufeff?<\?xml\s+[^?]*?encoding\s*=\s*['"]([\w.-]+)['"]""", re.I)
+XML_ENCODING = {
+    "utf-8": "utf-8",
+    "us-ascii": "ascii",
+    "ascii": "ascii",
+    "iso-8859-1": "latin-1",
+    "latin-1": "latin-1",
+    "windows-1252": "cp1252",
+    "utf-16": "utf-16",
+}
+
+
+def strict_xml(data: bytes):
+    parser = etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True, recover=False)
+    root = etree.fromstring(data, parser)
+    if root.getroottree().docinfo.doctype:
+        raise ValueError("dtd")
+    return root
+
+
+def leaf(element):
+    if element is None:
+        return None
+    if len(element):
+        return Unreadable(etree.tostring(element, encoding="unicode", with_tail=False))
+    return element.text or ""
+
+
+def direct(element, key):
+    if element is None:
+        return None
+    children = element.findall(key)
+    if len(children) > 1:
+        return Unreadable(
+            "".join(etree.tostring(c, encoding="unicode", with_tail=False) for c in children)
+        )
+    return children[0] if children else None
+
+
+def xml_record(node, position: str, state: str) -> Record:
+    if node.tag == "pagamento":
+        result = {
+            key: xml_value(node, tag)
+            for key, tag in {
+                "protocol": "protocolo",
+                "date": "dataPagamento",
+                "amount": "valor",
+                "center": "centroCusto",
+                "method": "tipo",
+                "description": "descricao",
+                "authentication": "autenticacao",
+            }.items()
+        }
+        result |= nested_values(node, "favorecido", {"name": "nome", "tax_id": "cnpj"})
+        result.update(
+            {
+                "destination": xml_original(node, "contaDestino"),
+                "barcode": xml_original(node, "codigoBarras"),
+            }
+        )
+        copy = direct(node, "segundaVia")
+        if isinstance(copy, Unreadable):
+            result["copy"] = copy
+        elif copy is not None:
+            raw = leaf(copy) if not len(copy) else None
+            indicator = raw.strip().casefold() if raw else ""
+            if len(copy) or indicator in ("", "2", "true", "sim", "yes"):
+                result["copy"] = "2"
+                result["copy_original"] = xml_original(node, "segundaVia")
+                result["issued_at"] = xml_value(copy, "emitido") or copy.get("emitido")
+            elif indicator in ("1", "false", "nao", "não", "no"):
+                result["copy"] = "1"
+                result["copy_original"] = xml_original(node, "segundaVia")
+            else:
+                result["copy"] = Unreadable(raw)
+        return Record(position, "xml_v1", result, state, implicit_copy=copy is None)
+
+    result = {
+        key: node.get(attr)
+        for key, attr in {
+            "protocol": "protocolo",
+            "date": "data",
+            "amount": "vlr",
+            "method": "forma",
+            "copy": "via",
+            "issued_at": "emitido",
+        }.items()
+    }
+    fav = direct(node, "Fav")
+    result.update(
+        {
+            "center": xml_value(node, "CC"),
+            "description": xml_value(node, "Obs"),
+            "destination": xml_original(node, "Conta"),
+            "barcode": xml_original(node, "CodBarras"),
+        }
+    )
+    if isinstance(fav, Unreadable):
+        result.update(name=fav, tax_id=fav)
+    elif fav is not None:
+        for key, attr in (("name", "nome"), ("tax_id", "cnpj")):
+            attribute, child = fav.get(attr), xml_value(fav, attr)
+            if attribute is not None and child is not None and attribute != child:
+                result[key] = Unreadable(f"{attribute}\n{child}")
+            else:
+                result[key] = attribute if attribute is not None else child
+        if result["name"] is None and not len(fav):
+            result["name"] = fav.text
+    return Record(position, "xml_v2", result, state, implicit_copy="via" not in node.attrib)
+
+
+def xml_value(parent, key):
+    node = direct(parent, key)
+    return node if isinstance(node, Unreadable) else leaf(node)
+
+
+def nested_values(node, key, mapping):
+    parent = direct(node, key)
+    return {
+        field: parent if isinstance(parent, Unreadable) else xml_value(parent, tag)
+        for field, tag in mapping.items()
+    }
+
+
+def xml_original(parent, key):
+    node = direct(parent, key)
+    if node is None or isinstance(node, Unreadable):
+        return node
+    return etree.tostring(node, encoding="unicode", with_tail=False)
+
+
+def xml(data: bytes) -> Iterator[Record]:
+    try:
+        root = strict_xml(data)
+    except etree.XMLSyntaxError:
+        yield from recover_xml(data)
+        return
+
+    def visit(node, path):
+        if not isinstance(node.tag, str):
+            return
+        if node.tag in XML_RECORDS:
+            if any(child.tag in XML_RECORDS for child in node.iterdescendants()):
+                yield gap(path, "xml", "registros_aninhados")
+            else:
+                yield xml_record(node, path, "intact")
+            return
+        if not len(node) and (node.text or "").strip():
+            yield gap(path, "xml", "elemento_desconhecido")
+        elif etree.QName(node).localname in XML_RECORDS:
+            yield gap(path, "xml", "namespace_desconhecido")
+        else:
+            for number, child in enumerate(node, 1):
+                yield from visit(child, f"{path}/{number}")
+            if len(node) and (
+                (node.text or "").strip() or any((child.tail or "").strip() for child in node)
+            ):
+                yield gap(f"{path}:texto", "xml", "texto_nao_segmentado")
+
+    yield from visit(root, "elemento:1")
+
+
+def recover_xml(data: bytes) -> Iterator[Record]:
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        text = data.decode("utf-16")
+    else:
+        declaration = XML_DECL.match(data[:512].decode("latin-1"))
+        encoding = XML_ENCODING.get(declaration[1].lower()) if declaration else "utf-8-sig"
+        if not encoding:
+            yield gap("arquivo", "xml", "codificacao_desconhecida")
+            return
+        text = data.decode(encoding)
+    if re.search(r"<!\s*(?:DOCTYPE|ENTITY)|\bxmlns\s*=", text, re.I):
+        yield gap("arquivo", "xml", "contexto_xml_nao_recuperavel")
+        return
+
+    pos = 0
+    start = None
+    stack = []
+    poisoned = False
+    seen = False
+    while pos < len(text):
+        token = TOKENS.match(text, pos)
+        if token is None:
+            # Um comentário, CDATA, PI ou atributo aberto pode conter marcas aparentes.
+            yield gap(
+                f"caracteres:{start if start is not None else pos}-fim",
+                "xml",
+                "limite_lexico_desconhecido",
+                truncated=True,
+            )
+            return
+        offset, pos = pos, token.end()
+        literal = token[0]
+        tag = TAG.match(literal)
+        if tag is None:
+            if start is None and literal.strip() and not literal.startswith(("<!--", "<?")):
+                yield gap(f"caracteres:{offset}-{pos}", "xml", "texto_nao_segmentado")
+            continue
+
+        closing, key = tag.groups()
+        empty = literal.endswith("/>")
+        if start is None:
+            if key in XML_RECORDS and not closing:
+                start = offset
+                poisoned = False
+                stack = [] if empty else [key]
+            elif key in XML_RECORDS or empty or ":" in key:
+                yield gap(f"caracteres:{offset}-{pos}", "xml", "elemento_nao_segmentado")
+        elif not closing:
+            poisoned |= key in XML_RECORDS
+            if not empty:
+                stack.append(key)
+        elif stack[-1] == key:
+            stack.pop()
+        elif key == stack[0]:
+            # Fechamento original do registro existe, mas o conteúdo não é bem formado.
+            stack.clear()
+            poisoned = True
+        else:
+            poisoned = True
+
+        if start is not None and not stack:
+            position = f"caracteres:{start}-{pos}"
+            try:
+                node = strict_xml(text[start:pos].encode("utf-8"))
+            except etree.XMLSyntaxError:
+                poisoned = True
+            if poisoned:
+                yield gap(position, "xml", "registro_malformado")
+            else:
+                yield xml_record(node, position, "recovered")
+                seen = True
+            start = None
+    if start is not None:
+        yield gap(f"caracteres:{start}-fim", "xml", "registro_truncado", truncated=True)
+    elif not seen:
+        yield gap("arquivo", "xml", "sem_registro_recuperado")
