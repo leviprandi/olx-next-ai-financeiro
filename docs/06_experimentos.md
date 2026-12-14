@@ -290,3 +290,94 @@ comprovadamente incompatível do primeiro e preservou a mesma lacuna, compatíve
 e sem protocolo, no segundo. O script privado valida pertencimento à partição
 de desenvolvimento congelada antes de comparar escopo contra o total de
 lacunas. [Protocolo e comandos](09_pacote_1a_dados.md).
+# Pacote 1B — S5 Nano e qualidade da interpretação
+
+Registro incremental do 1B (14/12/2026, conta `devprojeto`, Mac16,8 M4 Pro, Ollama 0.40.22,
+dados exclusivamente sintéticos). Os resultados do Pacote 0 acima ficam preservados e
+inalterados. A bateria de confirmação reservada do Pacote 0 (60 textos) **não foi executada
+nem usada para calibrar** nesta etapa.
+
+## S5 Nano Q4_K_M: identidade e triagem comparável
+
+Identificador `hf.co/maritaca-ai/S5-nano-GGUF:Q4_K_M`, digest
+`a8bddc17437f9b5e9c53672dd2b1c84c0b2196e842f849b989299a678aaadb48`, 3.455.881.965 bytes,
+arquitetura `qwen35`, 4,33 B parâmetros, quantização Q4_K_M, sem marcação de modelo remoto.
+O manifesto está no repositório de modelos padrão da conta (`~/.ollama/models`), não no
+repositório `.tooling/` do Pacote 0. Servido por instância própria em loopback (porta 11438,
+`OLLAMA_NO_CLOUD=1`, `Ollama cloud disabled: true`, `NUM_PARALLEL=2`), sem tocar o servidor do
+aplicativo. Sem novo download nem pesquisa.
+
+Mesmo benchmark do Pacote 0 (`evaluation.benchmark`, suíte `triagem` de 30 textos, perfil
+`exemplos` p0-3, contexto 2.048, 384 tokens de saída, thinking desligado, temperatura 0,
+seed 42, concorrência 2, aquecimento separado, mesmas métricas).
+
+| Modelo (triagem P0) | Válidos | Acerto integral | Intenção | Menções | Precisão | Estados | Ausências | Ambiguidade | Lote | Pedidos/s | p50 / p95 | Memória |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| Qwen 9B (medido no P0) | 29/30 | 16/30 | 29 | 23 | 20 | 19 | 23 | 27 | 39,66 s | 0,756 | 1,89 / 3,97 s | 4,49 GiB |
+| S5 Nano | 21/30 | 12/30 | 18 | 15 | 12 | 15 | 16 | 21 | 15,64 s | 1,918 | 0,91 / 1,48 s | 3,04 GiB |
+
+Tokens entrada/saída do S5: 10.549 / 1.090; carga reportada 0,93 ms no lote (modelo já
+residente após o aquecimento de 2,68 s, carga fria 2,04 s). **Conclusão:** o S5 Nano tem
+throughput ≈2,5× o do Qwen 9B, mas é inferior em validade estrutural (9 falhas contra 1) e em
+todas as dimensões semânticas. Não é superior; por isso **não** avançou para a confirmação
+reservada. Também executado com o interpretador do 1B (abaixo) apenas como informação
+adicional: 30/30 válidas, 24/30 integrais, 1,898 pedidos/s, mas com 2 omissões/inclusões de
+menção ativa (falha semanticamente crítica) e 4 erros de intenção. Permanece como candidato de
+velocidade a reavaliar se o gargalo for throughput; **o Qwen 9B segue como candidato
+operacional provisório**, não aprovado definitivamente.
+
+## Análise de erros do Qwen 9B (triagem de desenvolvimento, prompt p0-3)
+
+Reexecução por caso da triagem de 30 textos com o prompt p0-3: 16 integrais (confere com o
+P0) e 14 não integrais, 1 delas com schema inválido. Categorias (um caso por categoria):
+
+| Categoria | Gravidade | Casos | Tratamento no 1B |
+| --- | --- | ---: | --- |
+| Alternativa sem evidência `e` (schema inválido na expansão) | auxiliar (estrutural) | 1 | Evidência e ambiguidade derivadas pelo backend a partir do texto |
+| Data sem ano marcada como exata | auxiliar | 3 | Precisão de data e valor derivada de forma determinística do literal |
+| Data relativa omitida ("semana passada") | moderada (amplia a busca; direção segura) | 2 | Recuperação por padrão determinístico (datas, valores, CNPJ, centro) |
+| Inversão corrigida/afirmada ("Corrigindo, é Y") | **crítica** (busca o protocolo errado) | 3 | Estado reconciliado por marcadores textuais e ordem das menções |
+| Alternativa não declarada (primeira opção afirmada) | **crítica** (falsa certeza) | 2 | Padrão "A ou B" => `alternativa` + ambiguidade derivada |
+| Fornecedor classificado como protocolo | **crítica** | 1 (junto da anterior) | Validação de forma do campo; reclassificação ou descarte |
+| Menções omitidas em pedido de intenção `outra` | auxiliar (o backend não usa) | 3 | Exemplo de intenção `outra` no prompt |
+| Literal inexistente no pedido | **crítica** | 0 nesta amostra | Descarte + 1 correção permitida (D22); fail-closed |
+
+(A linha de fornecedor/protocolo é uma sobreposição com um dos casos de alternativa e não
+entra na soma de 14.)
+
+## Interpretador 1B (prompt `1b-1` + reconciliação determinística)
+
+`src/olx_finance/agent/interpretation.py`: o LLM extrai menções compactas; o backend valida
+literais contra o texto, forma do campo, precisão, estados, evidências e ambiguidades, corrige
+o que é determinístico e faz no máximo uma chamada de correção para falhas insanáveis; após
+isso, descarta o que não validou ou escala por falha técnica (fail-closed). Mesmas condições de
+inferência do P0 (contexto 2.048, 384 tokens, temperatura 0, seed 42, concorrência 2).
+
+| Suíte | Modelo | Válidas | Acerto integral | Erros críticos | Correções LLM | Pedidos/s | Lat. média / p50 / p95 | Tokens ent./saída |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| `triagem` (desenvolvimento; 30) | Qwen 9B | 30/30 | 30/30 | 0 | 0 | 0,693 | 2,88 / 3,17 / 4,11 s | 11.299 / 1.208 |
+| `validacao_1b` (inédita, congelada antes da execução; 60) | Qwen 9B | 60/60 | 60/60 | 0 | 0 | 0,614 | 3,24 / 2,86 / 6,02 s | 22.933 / 2.579 |
+
+Reparos determinísticos acionados: troca de estados corrigida/afirmada, negada→alternativa,
+negada→corrigida, regeneração de evidência. **Leitura honesta:** a triagem foi usada no
+desenvolvimento (sequência registrada: 28/30 na primeira versão, 27/30 após encurtar o prompt para
+ganhar velocidade, 30/30 após acrescentar um exemplo de intenção `outra`), então 30/30 não é medida de generalização. A `validacao_1b` foi redigida antes da
+execução e executada uma única vez, mas pertence à mesma família sintética (redações do autor
+do código, com marcadores textuais claros); ela confirma que o ganho não é só memorização da
+triagem, não que o sistema generalize a pedidos reais. Latência por pedido subiu (~1,6 s contra
+~1,3 s da confirmação P0 sob concorrência 2) devido ao prompt mais longo e à validação.
+
+## Fluxo completo com recuperação simulada (fumaça, Qwen 9B)
+
+`evaluation/p1b/e2e_smoke.py`, 8 pedidos sintéticos, concorrência 1: 8/8 ações esperadas,
+1,58 s/pedido (inclui o pipeline determinístico). Num pedido com instrução maliciosa embutida
+o modelo classificou a intenção como `outra`; o resultado foi `pedir_informacao` (nunca envio).
+
+## Projeção atualizada de 8.000 pedidos (hipótese, não medição do lote)
+
+Interpretação sob concorrência 2: 1,63 s/pedido (`validacao_1b`: 97,73 s / 60). Sem
+investigação, 8.000 × 1,63 s = 3h37; com 20 % de margem 4h20. Com as hipóteses do P0 (15 %
+investigados × 2 chamadas × 2,76 s + 0,20 s de backend, correção 10 % × 1,63 s) resultam
+2,66 s/pedido, 5h55 e 7h06 com margem, acima da meta de 2,88 s só com folga pequena. ETL,
+snapshot, persistência e concorrência integrada seguem sem medição. A taxa de investigação
+real depende dos defeitos reais do 1A.
