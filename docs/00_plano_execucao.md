@@ -84,3 +84,13 @@ constam no fechamento do Pacote 0. A execução dos Pacotes 1A/1B depende de
 autorização do candidato. O split e o benchmark de desenvolvimento estão
 preparados para execução privada. A confirmação técnica do lote oficial
 continua nos gates posteriores.
+
+## 9. Execução do Pacote 1A
+
+As três referências oficiais foram adicionadas em `82a35c2`. A implementação
+do Pacote 1A fornece ingestão versionada, base financeira em leitura, recuperação
+e cobertura pelos contratos do Pacote 0. Os testes sintéticos verificam a
+relevância das lacunas e a preservação de concorrentes. A conferência dos
+layouts reais, a execução do diagnóstico em desenvolvimento e a validação
+integrada de IDP-06 seguem nas respectivas janelas autorizadas.
+[Interfaces, evidências e comandos privados](09_pacote_1a_dados.md).

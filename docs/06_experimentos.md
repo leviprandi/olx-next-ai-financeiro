@@ -266,3 +266,27 @@ privado oficial suspenso até os gates posteriores.
   na mesma referência-base, com autoria e integração delimitadas. A
   abertura dos pacotes depende da coordenação. A pendência documental de
   1A é a cópia revisada do dicionário de layouts.
+
+## Pacote 1A — Ingestão e recuperação sintéticas
+
+Python 3.14.11 e SQLite 3.55.0 na conta DEV. Passaram 31 testes pytest,
+incluindo os 16 anteriores, Ruff, verificação de formatação e `git diff --check`.
+Os testes incluíram ambos os layouts XML, os três TXT, XLSX em múltiplas abas,
+documentos truncados, fórmulas, caminhos ZIP inválidos, centavos com sinal,
+escopo de lacunas, 26 candidatos sem corte, conflito material, referências
+investigativas, falhas de cobertura e idempotência em snapshot somente leitura.
+
+Sonda local com 10.000 ocorrências TXT sintéticas adicionais à fixture da
+suíte. Uma construção levou 0,966 s. Em 30 consultas únicas por cenário,
+abrindo o snapshot e executando o plano de recuperação inteiro, o tempo mediano
+foi 0,40 ms por protocolo e 6,68 ms por valor exato. O percentil 95 pelo posto
+`ceil(0,95 × 30)` foi 0,64 ms e 7,22 ms, respectivamente. Essa sonda usou
+apenas os layouts e distribuições gerados no teste. Permanecem pendentes
+medições do corpus privado, recuperação aproximada em escala e latência
+integrada de interpretação, recuperação, verificação e política.
+
+Em dois pedidos sintéticos, o diagnóstico minimizado excluiu uma lacuna
+comprovadamente incompatível do primeiro e preservou a mesma lacuna, compatível
+e sem protocolo, no segundo. O script privado valida pertencimento à partição
+de desenvolvimento congelada antes de comparar escopo contra o total de
+lacunas. [Protocolo e comandos](09_pacote_1a_dados.md).

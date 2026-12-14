@@ -76,3 +76,12 @@ desativada, sem login. O congelamento da base rotulada e o benchmark de
 desenvolvimento foram preparados para execução privada pelo candidato.
 Os resultados, ajustes do oráculo, limitações e comandos de reprodução são
 registrados no [relatório de experimentos](06_experimentos.md).
+
+## 14/12/2026 — Engenharia sintética do Pacote 1A
+
+O candidato autorizou o trabalho na branch `codex/pacote-1a` e os commits
+locais. O Codex usou os contratos do Pacote 0 e as referências autorizadas
+para implementar e testar os adaptadores, a base SQLite e a recuperação.
+O desenvolvimento e a sonda de latência usaram somente fixtures sintéticas.
+O candidato executará os diagnósticos privados quando autorizado.
+[Evidências e limitações](09_pacote_1a_dados.md).
