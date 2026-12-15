@@ -49,6 +49,7 @@ from olx_finance.execution.integration import (
 )
 from olx_finance.execution.runner import BatchRunner
 from olx_finance.execution.store import ExecutionStore, fingerprint
+from olx_finance.policy.mode import POLICY_REVISION, OperationalMode, resolve_mode
 from olx_finance.policy.verifier import DeterministicVerifier, VerificationError
 
 GOLD_HEADER = ("Id_pedido", "acao", "Protocolo", "Arquivo", "Justificativa")
@@ -57,7 +58,7 @@ AUTH_HEADER = ("Id_pedido", "Protocolo", "autorizacao")
 
 OFFICIAL_GOLD_HEADER = ("id_pedido", "acao", "protocolo", "arquivo", "motivo")
 EXPECTED_CHANNELS = {"csv": 3000, "slack": 3000, "eml": 2000}
-INPUT_REVISION = "pi04-evidencias"
+INPUT_REVISION = "pi-r-1.1"
 SNAPSHOT_DIAGNOSTICS = {
     "snapshot financeiro com journal ativo",
     "modo_journal_financeiro_incompativel",
@@ -366,6 +367,13 @@ def input_groups(args, requests, gold):
     return [Label(key, gold[key][0], by_id[key], requests[key].text) for key in sorted(gold)]
 
 
+def _checkpoint_metadata(path):
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        meta = dict(db.execute("SELECT key,value FROM run_meta"))
+    observed = json.loads(meta["config_json"])
+    return observed, meta["config"]
+
+
 def _checkpoints(args, result, requests, evidence, store, split):
     for path in getattr(args, "checkpoint", ()):
         path = external_path(path)
@@ -376,10 +384,12 @@ def _checkpoints(args, result, requests, evidence, store, split):
             if any(Path(f"{path}{suffix}").exists() for suffix in ("-wal", "-journal")):
                 result["journal_ativo"] += 1
                 continue
-            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-                meta = dict(db.execute("SELECT key,value FROM run_meta"))
-                observed = json.loads(meta["config_json"])
-            if observed.get("entrada") != INPUT_REVISION:
+            observed, digest = _checkpoint_metadata(path)
+            if (
+                observed.get("entrada") != INPUT_REVISION
+                or observed.get("modo_operacional") != resolve_mode(getattr(args, "modo", None))
+                or observed.get("revisao_politica") != POLICY_REVISION
+            ):
                 result["incompativel_requer_destino_novo"] += 1
             elif not split or not args.digest or store is None:
                 result["faltam_insumos_para_validar_hash"] += 1
@@ -390,9 +400,16 @@ def _checkpoints(args, result, requests, evidence, store, split):
                 ids, manifest = selected_ids(split, phase)
                 settings = InferenceSettings(port=args.port, model=args.model, digest=args.digest)
                 _, expected = run_configuration(
-                    settings, store.snapshot(), manifest, phase, requests, evidence, ids
+                    settings,
+                    store.snapshot(),
+                    manifest,
+                    phase,
+                    requests,
+                    evidence,
+                    ids,
+                    mode=getattr(args, "modo", None),
                 )
-                if expected == observed and fingerprint(expected) == meta["config"]:
+                if expected == observed and fingerprint(expected) == digest:
                     result["compativel"] += 1
                 else:
                     result["incompativel_requer_destino_novo"] += 1
@@ -589,7 +606,7 @@ def compare_scope(store, pipeline, run, requests, ids):
     return summary | {"estados_escopo_vs_lacuna_global": dict(shifts)}
 
 
-def run_configuration(settings, snapshot, split, phase, requests, evidence, ids):
+def run_configuration(settings, snapshot, split, phase, requests, evidence, ids, *, mode=None):
     runtime = Path(__file__).resolve().parents[1]
     code = {
         path.relative_to(runtime).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
@@ -606,6 +623,8 @@ def run_configuration(settings, snapshot, split, phase, requests, evidence, ids)
         "codigo": fingerprint(code),
         "recuperacao": QUERY_VERSION,
         "politica": "1.0",
+        "revisao_politica": POLICY_REVISION,
+        "modo_operacional": resolve_mode(mode).value,
         "prompt": fingerprint(
             {"i": interpretation.SYSTEM_PROMPT, "t": investigation.SYSTEM_PROMPT}
         ),
@@ -625,6 +644,16 @@ def run_configuration(settings, snapshot, split, phase, requests, evidence, ids)
 
 
 def private_run(args):
+    mode = resolve_mode(getattr(args, "modo", None))
+    execution_arg = getattr(args, "execution", None)
+    if execution_arg and (execution := external_path(execution_arg)).exists():
+        observed, digest = _checkpoint_metadata(execution)
+        if (
+            observed.get("modo_operacional") != mode
+            or observed.get("revisao_politica") != POLICY_REVISION
+            or fingerprint(observed) != digest
+        ):
+            raise ValueError("modo_ou_politica_do_checkpoint_incompativel")
     store = load_readonly_snapshot(external_path(args.db))
     root = external_path(args.root)
     requests, evidence, diagnostics = scan_requests(root, store)
@@ -656,9 +685,9 @@ def private_run(args):
         raise ValueError("autorizacoes_alteradas_durante_a_leitura")
     settings = InferenceSettings(port=args.port, model=args.model, digest=args.digest)
     backend = OllamaBackend(settings)
-    pipeline = sqlite_pipeline(store, backend)
+    pipeline = sqlite_pipeline(store, backend, mode=mode)
     frozen, config = run_configuration(
-        settings, store.snapshot(), split, args.phase, requests, evidence, ids
+        settings, store.snapshot(), split, args.phase, requests, evidence, ids, mode=mode
     )
     manifest = external_path(args.config)
     if args.phase == "reserva" and not manifest.exists():
@@ -800,7 +829,12 @@ def main():
     parser.add_argument("--port", type=int, default=11437)
     parser.add_argument("--model", default="qwen3.5:9b-q4_K_M")
     parser.add_argument("--digest")
+    parser.add_argument("--modo", choices=tuple(OperationalMode))
     args = parser.parse_args()
+    try:
+        args.modo = resolve_mode(args.modo)
+    except ValueError as error:
+        parser.error(str(error))
     if pwd.getpwuid(os.getuid()).pw_name == "devprojeto":
         raise SystemExit("Execução privada reservada ao candidato fora da conta DEV.")
     required = {

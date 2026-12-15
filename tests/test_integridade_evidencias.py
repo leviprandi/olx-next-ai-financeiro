@@ -8,6 +8,7 @@ from olx_finance.agent.inference import ScriptedBackend
 from olx_finance.contracts.interpretation import Clue
 from olx_finance.contracts.policy import Action, DecisionReason
 from olx_finance.contracts.request import Channel
+from olx_finance.contracts.retrieval import Quality
 from olx_finance.data.retrieval import SQLiteRetrieval
 from olx_finance.execution.integration import sqlite_pipeline
 from tests.test_finance_data import (
@@ -288,8 +289,15 @@ def test_gate_metadado_nao_herda_contexto_de_coluna_desconhecida(tmp_path, layou
         else (XLSX, workbook(("Sintética", [labels, values])))
     )
     store = rebuilt(base_dataset.__wrapped__(tmp_path), {source: body})
-    assert decide(store, PROTOCOL).row.acao == Action.SEND
+    result = decide(store, PROTOCOL)
+    assert result.row.acao == Action.ESCALATE and result.audit.evidence["gaps"]
+    assert not result.audit.evidence["residuais_admitidos"]
     with store.read() as db:
+        assert db.execute(
+            "SELECT json_extract(facts,'$.protocol.quality') FROM occurrences "
+            "JOIN sources USING(file_id) WHERE path=?",
+            (source,),
+        ).fetchall() == [(Quality.PARSE_FAILED,)]
         assert db.execute(
             """SELECT count(*) FROM fragment_hints h JOIN occurrences o USING(occurrence_id)
                JOIN sources s USING(file_id) WHERE s.path=? AND h.value=?""",

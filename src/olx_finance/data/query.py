@@ -27,6 +27,7 @@ COLUMNS = {
 class Range:
     lower: date | int
     upper: date | int
+    signed: bool = False
 
 
 def month_range(year: int, month: int) -> Range:
@@ -102,6 +103,7 @@ def amount_range(literal: str, precision: Precision) -> Range:
     if not match or len(match[1]) > 30:
         raise ValueError("valor_mencao")
     number, multiplier = match.groups()
+    signed = number.startswith(("+", "-"))
     if multiplier and not re.fullmatch(r"[-+]?\d+(?:[,.]\d{1,6})?", number):
         raise ValueError("valor_mencao")
     if re.fullmatch(r"[-+]?\d{1,3}(?:\.\d{3})+", number) and not multiplier:
@@ -118,8 +120,8 @@ def amount_range(literal: str, precision: Precision) -> Range:
     if precision == Precision.APPROXIMATE or approximation:
         # Meia unidade da última precisão, com limites inteiros arredondados para dentro.
         delta = factor * 50 // 10**places
-        return Range(max(-norm.MAX_INT, cents - delta), min(norm.MAX_INT, cents + delta))
-    return Range(cents, cents)
+        return Range(max(-norm.MAX_INT, cents - delta), min(norm.MAX_INT, cents + delta), signed)
+    return Range(cents, cents, signed)
 
 
 def normalize_clue(field: Clue, literal: str, precision: Precision, reference: date):

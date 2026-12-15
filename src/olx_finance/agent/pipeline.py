@@ -17,7 +17,7 @@ from olx_finance.contracts.policy import (
 from olx_finance.contracts.request import IdentityStatus, Request
 from olx_finance.contracts.retrieval import PaymentRetrieval, RetrievalResult
 from olx_finance.contracts.tools import FinancialTools
-from olx_finance.contracts.verification import IdentificationResult, InvestigationReason
+from olx_finance.contracts.verification import IdentificationResult
 from olx_finance.data.tools import BoundFinancialTools
 from olx_finance.output.templates import (
     OutputViolation,
@@ -30,11 +30,17 @@ from olx_finance.policy.authorization import CandidateAuthorizer
 from olx_finance.policy.clues import Clues, extract_clues
 from olx_finance.policy.decision import decide, safe_escalation, technical_failure
 from olx_finance.policy.directory import OrgDirectory, PolicyConfig
+from olx_finance.policy.mode import OperationalMode, resolve_mode
 from olx_finance.policy.verifier import DeterministicVerifier, VerificationError
 
 from .inference import InferenceBackend
 from .interpretation import InterpretationFailure, Interpreter
-from .investigation import DeterministicRouter, InvestigationReport, Investigator, is_grounded
+from .investigation import (
+    DeterministicRouter,
+    InvestigationReport,
+    Investigator,
+    is_grounded,
+)
 from .limits import AgentLimits
 
 log = logging.getLogger(__name__)
@@ -60,6 +66,7 @@ class AuditRecord:
     notes: list[str] = field(default_factory=list)
     coverage: list[dict] = field(default_factory=list)
     evidence: dict = field(default_factory=dict)
+    mode: str | None = None
 
 
 @dataclass(frozen=True)
@@ -82,7 +89,9 @@ class AgentPipeline:
         limits: AgentLimits | None = None,
         config: PolicyConfig | None = None,
         router: DeterministicRouter | None = None,
+        mode: OperationalMode | str | None = None,
     ) -> None:
+        self.mode = resolve_mode(mode)
         self.limits = limits or AgentLimits()
         self.interpreter = Interpreter(
             backend, max_corrections=self.limits.interpretation_corrections
@@ -105,7 +114,7 @@ class AgentPipeline:
         on_interpreted: Callable[[InterpretedRequest], None] | None = None,
     ) -> Processed:
         started = time.perf_counter()
-        audit = AuditRecord(request.request_id)
+        audit = AuditRecord(request.request_id, mode=resolve_mode(self.mode).value)
         decision, facts, clues, retrieval = self._decide(
             request, interpretation, audit, on_interpreted
         )
@@ -121,9 +130,9 @@ class AgentPipeline:
             )
         row, decision = self._render(decision, facts, clues, retrieval, audit)
         audit.action, audit.reason = decision.action.value, decision.reason.value
-        audit.evidence["t3_admitidos"] = (
-            audit.evidence.get("residual_ids", ()) if decision.action == Action.SEND else ()
-        )
+        residual = audit.evidence.get("residual_ids", ()) if decision.action == Action.SEND else ()
+        audit.evidence["residuais_admitidos"] = residual
+        audit.evidence["t3_admitidos"] = residual
         audit.seconds += time.perf_counter() - started
         return Processed(row, decision, audit)
 
@@ -163,7 +172,7 @@ class AgentPipeline:
             if identification.leads and not is_grounded(identification, auths):
                 audit.path = "investigation"
                 audit.evidence["acao_antes_da_investigacao"] = decide(
-                    request, interpretation, identification, retrieval, auths
+                    request, interpretation, identification, retrieval, auths, mode=self.mode
                 ).action.value
                 retrieval, identification, report = self.investigator.run(
                     request, interpretation, retrieval, identification
@@ -186,12 +195,9 @@ class AgentPipeline:
                 conflicts=identification.conflict_ids,
                 authorizations={key: value.model_dump(mode="json") for key, value in auths.items()},
             )
-            decision = decide(request, interpretation, identification, retrieval, auths)
-            if decision.action == Action.SEND and any(
-                lead.reason == InvestigationReason.OCCURRENCE_DISAGREEMENT
-                for lead in identification.leads
-            ):
-                raise VerificationError(DecisionReason.CONFLICT, "vias divergentes")
+            decision = decide(
+                request, interpretation, identification, retrieval, auths, mode=self.mode
+            )
             if self.file_name and decision.references.file:
                 decision = decision.model_copy(
                     update={

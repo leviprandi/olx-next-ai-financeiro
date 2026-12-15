@@ -206,12 +206,7 @@ def _dismissible(issue: DataIssue, candidate: PaymentCandidate, via: PaymentOccu
     for name in ("supplier_id", "payment_date", "amount_cents", "cost_center"):
         mine, other = getattr(via, name), getattr(alternate, name)
         if _present(mine) and _present(other):
-            same = (
-                abs(mine.value) == abs(other.value)
-                if name == "amount_cents"
-                else mine.value == other.value
-            )
-            if not same:
+            if mine.value != other.value:
                 return False
     return True
 
@@ -655,7 +650,9 @@ class DeterministicVerifier:
                 continue
             fields.add(dimension)
             criteria.append(mention)
-        return len(fields) >= 2 and all(
+        financial_signature = {Clue.DATE, Clue.AMOUNT} <= fields
+        corroborated_supplier = Clue.SUPPLIER in fields and bool(fields & {Clue.DATE, Clue.AMOUNT})
+        return (financial_signature or corroborated_supplier) and all(
             other.candidate_id == candidate.candidate_id
             or not other.protocol
             or any(
@@ -714,10 +711,14 @@ class DeterministicVerifier:
 
     @staticmethod
     def _sufficient(clues: Clues) -> bool:
-        """Indício direto ou corroboração entre dimensões independentes."""
-        if clues.protocols:
-            return True
-        return clues.discriminators >= 2
+        """Indício direto ou contexto que permite confrontar uma transação."""
+        financial = bool(clues.dates or clues.amounts)
+        return bool(
+            clues.protocols
+            or (clues.dates and clues.amounts)
+            or (financial and (clues.has_supplier or clues.centers))
+            or (clues.has_supplier and clues.centers)
+        )
 
     @staticmethod
     def _leads(

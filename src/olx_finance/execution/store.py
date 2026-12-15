@@ -16,6 +16,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from olx_finance.contracts.policy import Action
+from olx_finance.policy.mode import POLICY_REVISION, OperationalMode, resolve_mode
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS run_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS requests (
@@ -69,6 +72,8 @@ class StoredResult:
 
 class ExecutionStore:
     def __init__(self, path: str | Path, config: dict, *, allow_config_change: bool = False):
+        self.mode = resolve_mode(config.get("modo_operacional"))
+        config = config | {"modo_operacional": self.mode.value, "revisao_politica": POLICY_REVISION}
         self._lease = None
         if str(path) != ":memory:":
             path = Path(path).resolve()
@@ -112,6 +117,13 @@ class ExecutionStore:
                         (json.dumps(config, sort_keys=True, default=str), "config_json"),
                     ],
                 )
+        if (
+            self.mode == OperationalMode.CONTINGENCY
+            and self.db.execute(
+                "SELECT 1 FROM results WHERE acao=? LIMIT 1", (Action.SEND,)
+            ).fetchone()
+        ):
+            raise ConfigurationMismatch("checkpoint_com_envio_em_contingencia")
         self.recover_interrupted()
 
     @contextmanager
@@ -170,6 +182,8 @@ class ExecutionStore:
         return None if row is None else row[0]
 
     def complete(self, result: StoredResult, audit: dict, *, failed: str | None = None) -> None:
+        if resolve_mode(self.mode) == OperationalMode.CONTINGENCY and result.acao == Action.SEND:
+            raise ConfigurationMismatch("envio_em_contingencia")
         with self._tx():
             inserted = self.db.execute(
                 "INSERT OR IGNORE INTO results VALUES (?,?,?,?,?,?,?,?)",

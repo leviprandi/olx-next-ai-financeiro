@@ -13,14 +13,20 @@ from olx_finance.contracts.policy import (
     EvaluationReferences,
 )
 from olx_finance.contracts.request import IdentityStatus, Request
-from olx_finance.contracts.retrieval import CoverageStatus, PaymentCandidate, RetrievalResult
+from olx_finance.contracts.retrieval import (
+    CoverageStatus,
+    PaymentCandidate,
+    RetrievalResult,
+)
 from olx_finance.contracts.verification import (
     CenterOrigin,
     IdentificationResult,
     IdentificationStatus,
+    InvestigationReason,
 )
 
 from .clues import extract_clues, protocol_key
+from .mode import OperationalMode, resolve_mode
 
 MAX_LISTED = 6
 
@@ -76,7 +82,10 @@ def decide(
     identification: IdentificationResult,
     retrieval: RetrievalResult,
     authorizations: Mapping[str, AuthorizationResult],
+    *,
+    mode: OperationalMode | str | None = None,
 ) -> DecisionResult:
+    mode = resolve_mode(mode)
     identification.verify_against(retrieval)
     rid = request.request_id
     if request.requester.identity_status != IdentityStatus.RESOLVED:
@@ -91,7 +100,7 @@ def decide(
     candidates = {c.candidate_id: c for c in retrieval.candidates}
     match identification.status:
         case IdentificationStatus.IDENTIFIED:
-            return _identified(rid, identification, candidates, authorizations)
+            return _identified(rid, identification, candidates, authorizations, mode)
         case IdentificationStatus.AMBIGUOUS:
             return _ambiguous(rid, identification, candidates, authorizations)
         case IdentificationStatus.INSUFFICIENT_INFORMATION:
@@ -106,7 +115,7 @@ def _verified_protocol(candidate: PaymentCandidate) -> str | None:
     return candidate.protocol if candidate.protocol else None
 
 
-def _identified(rid, identification, candidates, authorizations) -> DecisionResult:
+def _identified(rid, identification, candidates, authorizations, mode) -> DecisionResult:
     candidate = candidates[identification.selected_candidate_id]
     via = next(
         o for o in candidate.occurrences if o.occurrence_id == identification.selected_occurrence_id
@@ -123,6 +132,12 @@ def _identified(rid, identification, candidates, authorizations) -> DecisionResu
         return _escalate(rid, DecisionReason.ACCESS_DENIED, auth.rule, refs[0], refs[1])
     if protocol is None:
         return _escalate(rid, DecisionReason.QUALITY)
+    if any(
+        lead.reason == InvestigationReason.OCCURRENCE_DISAGREEMENT for lead in identification.leads
+    ):
+        return _escalate(rid, DecisionReason.CONFLICT)
+    if resolve_mode(mode) == OperationalMode.CONTINGENCY:
+        return _escalate(rid, DecisionReason.OPERATIONAL_RESTRICTION)
     return DecisionResult(
         request_id=rid,
         action=Action.SEND,

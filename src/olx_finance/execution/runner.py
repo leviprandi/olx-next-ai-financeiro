@@ -8,13 +8,14 @@ from pathlib import Path
 
 from olx_finance.agent.pipeline import AgentPipeline, Processed
 from olx_finance.contracts.interpretation import InterpretedRequest
-from olx_finance.contracts.policy import CSV_HEADER, PredictionRow
+from olx_finance.contracts.policy import CSV_HEADER, Action, PredictionRow
 from olx_finance.contracts.request import Request
 from olx_finance.output.templates import draft, to_row
 from olx_finance.policy.clues import Clues
 from olx_finance.policy.decision import technical_failure
+from olx_finance.policy.mode import OperationalMode, resolve_mode
 
-from .store import ExecutionStore, StoredResult
+from .store import ConfigurationMismatch, ExecutionStore, StoredResult
 
 log = logging.getLogger(__name__)
 
@@ -30,10 +31,14 @@ class BatchRunner:
         pipeline: AgentPipeline,
         load_request: Callable[[str], Request],
     ) -> None:
+        if resolve_mode(pipeline.mode) != resolve_mode(store.mode):
+            raise ConfigurationMismatch("modo_do_runner_divergente")
         self.store, self.pipeline, self.load_request = store, pipeline, load_request
 
     def run(self, limit: int | None = None) -> dict[str, int]:
         """Processa a fila (concorrência inicial 1). Uma falha não interrompe o lote."""
+        if resolve_mode(self.pipeline.mode) != resolve_mode(self.store.mode):
+            raise ConfigurationMismatch("modo_do_runner_divergente")
         done = 0
         while limit is None or done < limit:
             request_id = self.store.claim()
@@ -93,7 +98,10 @@ def _audit(processed: Processed) -> dict:
 
 def export_csv(store: ExecutionStore, expected_ids: set[str], destination: Path) -> int:
     """Valida IDs (sem faltas/extras/duplicatas) e linhas antes de escrever, em UTF-8."""
+    mode = resolve_mode(store.mode)
     results = store.results()
+    if mode == OperationalMode.CONTINGENCY and any(item.acao == Action.SEND for item in results):
+        raise ExportError("resultado_com_envio_em_contingencia")
     ids = [r.request_id for r in results]
     if len(ids) != len(set(ids)):
         raise ExportError("IDs duplicados")

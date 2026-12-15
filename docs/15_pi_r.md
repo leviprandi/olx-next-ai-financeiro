@@ -1,0 +1,11 @@
+# PI-R v1.1 — resolução contextual e contingência
+
+A PI-R substitui a política PI-04 conforme a ratificação do candidato em 15/12/2026. O snapshot registra o inventário de exceções em `exception_inventory=PI-R-1.1`. A revisão integra a identidade do snapshot e é validada em leitura. A entrada de execução é `pi-r-1.1`. O checkpoint registra o modo e a revisão da política.
+
+A cobertura obrigatória conserva protocolos degradados mesmo quando o reconhecedor deixa de produzir rastros. Um protocolo íntegro nas folhas previstas pelo layout pode delimitar uma origem. Duplicatas exigem a verificação da ocorrência inteira pela consulta de lacunas. Divergências materiais permanecem impeditivas. A ausência ou o vazio de origem só entra como risco residual com evidência de origem e confronto contextual. Os pares P3-B continuam aplicáveis. Risco admitido registra a limitação da evidência observável.
+
+O Gate 1 restringe a projeção ao modelo quando o backend encontra cobertura incompleta ou falta de delimitação relevante. O conjunto de recuperação continua integral para verificar concorrência, vínculo e autorização. O Gate 2 aplica a precedência de OPR-02. A variante de contingência impõe `RESTRICAO_OPERACIONAL` antes de preparar um envio, com referências vazias para esse motivo. Perguntas e escalonamentos restantes seguem a precedência e o contrato existentes.
+
+Em DEV, execute a suíte sintética com `uv sync --locked` e `uv run --locked pytest`. Gere os perfis fixos localmente com `uv run --locked python scripts/empacotar_pi_r.py HASH DESTINO_NOVO`. Cada manifesto associa o arquivo, o perfil fixo e o commit. A variável `OLX_MODO_OPERACIONAL` e a opção `--modo` precisam ser compatíveis com o perfil. O comando de avaliação usa `PYTHONPATH=src uv run --locked python -m evaluation.pacote2` e mantém a barreira de conta existente.
+
+Os controles históricos A3/D5 usavam falha de reconhecimento como evidência de irrelevância em campo de protocolo inválido não vazio. Os controles TXT/XLSX sobre metadados mantêm a verificação do índice de rastros e agora verificam também o estado `parse_failed` da coluna sem papel demonstrado. Essas expectativas PI-R foram ratificadas em 15/12/2026. O commit `59ca95dd225661ffcf77d0e6b5c5653217f9d989` e o reprodutor independente original permanecem preservados.

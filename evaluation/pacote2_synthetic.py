@@ -20,6 +20,7 @@ from olx_finance.data.store import FinancialStore, build
 from olx_finance.execution.integration import sqlite_pipeline
 from olx_finance.execution.runner import BatchRunner
 from olx_finance.execution.store import ExecutionStore
+from olx_finance.policy.mode import OperationalMode, resolve_mode
 from tests.test_finance_data import (
     CENTER,
     HEADER,
@@ -122,14 +123,15 @@ class CorrectionProbe:
         return reply
 
 
-def run(path, settings, suite):
+def run(path, settings, suite, *, mode=None):
+    mode = resolve_mode(mode)
     started = time.perf_counter()
     store = synthetic_store(path)
     etl = time.perf_counter() - started
     backend = OllamaBackend(settings)
     confirmation = cases(Suite.CONFIRM) if suite == "confirmacao" else ()
     pipeline = sqlite_pipeline(
-        store, FrozenPromptBackend(backend) if confirmation else CorrectionProbe(backend)
+        store, FrozenPromptBackend(backend) if confirmation else CorrectionProbe(backend), mode=mode
     )
     texts = tuple(item.text for item in confirmation) if confirmation else OPERATIONAL_TEXTS
     requester = store.requester(Channel.CSV, "um@example.test", REFERENCE)
@@ -145,7 +147,8 @@ def run(path, settings, suite):
     )
     warmup = time.perf_counter() - warmup
     execution = ExecutionStore(
-        path / "execucao.db", {"suite": suite, "model": settings.model_dump()}
+        path / "execucao.db",
+        {"suite": suite, "model": settings.model_dump(), "modo_operacional": mode.value},
     )
     try:
         execution.enqueue(requests)
@@ -179,10 +182,15 @@ def main():
     parser.add_argument("--port", type=int, default=11437)
     parser.add_argument("--model", default="qwen3.5:9b-q4_K_M")
     parser.add_argument("--digest", required=True)
+    parser.add_argument("--modo", choices=tuple(OperationalMode))
     args = parser.parse_args()
+    try:
+        mode = resolve_mode(args.modo)
+    except ValueError as error:
+        parser.error(str(error))
     settings = InferenceSettings(port=args.port, model=args.model, digest=args.digest)
     with tempfile.TemporaryDirectory(prefix="olx-p2-sintetico-") as temporary:
-        print(json.dumps(run(Path(temporary), settings, args.suite), ensure_ascii=False))
+        print(json.dumps(run(Path(temporary), settings, args.suite, mode=mode), ensure_ascii=False))
 
 
 if __name__ == "__main__":

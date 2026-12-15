@@ -15,8 +15,10 @@ NEUTRAL_REASONS = frozenset(("aba_vazia", "arquivo_vazio", "linha_total"))
 # Só nos valores de um campo de protocolo já identificado pelo layout.
 # O marcador e o ano ancoram o rastro de sequência parcial. Se o dano
 # atingir o início do marcador, só serve o restante integral do campo.
-PROTOCOL_TRACE = re.compile(r"PAG[ ._/-]*([0-9]{4})[ ._/-]*([0-9]{1,6})", re.ASCII | re.I)
-PROTOCOL_TAIL = re.compile(r"(?:AG|G)?[ ._/-]*([0-9]{4})[ ._/-]*([0-9]{6})", re.ASCII | re.I)
+PROTOCOL_TRACE = re.compile(r"PAG[ ._/-]*([0-9]{4})[ ._/-]*([0-9]{1,6})", re.ASCII | re.IGNORECASE)
+PROTOCOL_TAIL = re.compile(
+    r"(?:AG|G)?[ ._/-]*([0-9]{4})[ ._/-]*([0-9]{6})", re.ASCII | re.IGNORECASE
+)
 
 
 def _xml_protocol_nodes(original: str | None) -> tuple:
@@ -42,8 +44,16 @@ def xml_protocol_values(original: str | None) -> tuple[str, ...]:
     return tuple(leaf(child) for child in nodes)
 
 
+def verified_xml_protocol(original: str | None) -> str | None:
+    try:
+        values = {norm.protocol(value) for value in xml_protocol_values(original)}
+    except ValueError:
+        return None
+    return next(iter(values)) if len(values) == 1 else None
+
+
 def xml_duplicate_comparison(original: str | None, protocol: str) -> bytes | None:
-    """Canoniza o registro completo, removendo só a repetição comprovada do campo."""
+    """Compara o XML completo com protocolo e valor na representação normativa."""
     if not original:
         return None
     try:
@@ -58,6 +68,12 @@ def xml_duplicate_comparison(original: str | None, protocol: str) -> bytes | Non
         )
         if node.tag != "pagamento" or not valid:
             return None
+        amounts = node.findall("valor")
+        if len(amounts) != 1 or amounts[0].attrib or len(amounts[0]):
+            return None
+        # O XML v1 declara reais. A cópia de comparação usa os centavos
+        # assinados desse layout e conserva a árvore de origem no snapshot.
+        amounts[0].text = str(norm.amount(leaf(amounts[0])))
         leaves[0].text = protocol
         for item in leaves[1:]:
             node.remove(item)

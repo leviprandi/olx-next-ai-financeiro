@@ -33,6 +33,7 @@ from .workbook import excel
 
 SCHEMA_VERSION = 4
 INGESTION_VERSION = "6"
+EXCEPTION_INVENTORY_VERSION = "PI-R-1.1"
 MAX_FILE = 96 * 1024 * 1024
 PARSERS = {".xml": xml, ".txt": txt, ".xlsx": excel}
 DIRECTORIES = {"xml": ".xml", "txt": ".txt", "excel": ".xlsx"}
@@ -114,6 +115,9 @@ CREATE INDEX occurrence_aux ON occurrences(supplier_id, payment_date, amount_cen
 CREATE INDEX occurrence_aux_date_amount ON occurrences(payment_date, amount_cents)
     WHERE protocol IS NULL AND candidate_id IS NOT NULL;
 CREATE INDEX occurrence_aux_residual ON occurrences(bounded) WHERE relevance='auxiliar';
+CREATE INDEX occurrence_open_protocol ON occurrences(occurrence_id)
+    WHERE protocol IS NULL AND relevance!='nao_financeiro'
+      AND json_extract(facts,'$.protocol.quality') IN ('invalid','parse_failed','unknown_truncated');
 CREATE TABLE fragment_hints (
     occurrence_id TEXT NOT NULL REFERENCES occurrences(occurrence_id),
     kind TEXT NOT NULL CHECK (kind IN ('protocol','tax_id')),
@@ -374,6 +378,15 @@ def add_record(
         ((occurrence_id, kind, value) for kind, value in sorted(traces)),
     )
     ref = source_ref(file_id, record.position, state)
+    issue_protocol = protocol if bounded else None
+    if (
+        issue_protocol is None
+        and record.state in ("intact", "recovered")
+        and record.layout == "xml_v1"
+        and fields["protocol"].quality == Quality.PARSE_FAILED
+        and not any(key.startswith(("xml_atributo:", "xml_filho:", "xml_texto:")) for key in raw)
+    ):
+        issue_protocol = fragments.verified_xml_protocol(fields["protocol"].original)
     if record.reason:
         add_issue(
             db,
@@ -382,7 +395,7 @@ def add_record(
             source=ref,
             candidate=candidate,
             occurrence=occurrence_id,
-            protocol=protocol if bounded else None,
+            protocol=issue_protocol,
             fields=tuple(fields),
         )
     defective = [
@@ -402,7 +415,7 @@ def add_record(
             source=ref,
             candidate=candidate,
             occurrence=occurrence_id,
-            protocol=protocol,
+            protocol=issue_protocol,
             fields=tuple(defective),
         )
     if fields["supplier_id"].value and fields["supplier_name"].value:
@@ -591,6 +604,18 @@ def build(root: Path, destination: Path, *, encodings: dict[str, str] | None = N
             with db:
                 for kind, path, extension in paths(root):
                     inventory_source(db, root, kind, path, extension, encodings)
+                if db.execute(
+                    "SELECT 1 FROM sources s WHERE s.kind!='catalog' AND "
+                    "NOT EXISTS (SELECT 1 FROM occurrences o WHERE o.file_id=s.file_id) AND "
+                    "NOT EXISTS (SELECT 1 FROM issues i WHERE i.file_id=s.file_id) LIMIT 1"
+                ).fetchone():
+                    raise ValueError("fonte_sem_contabilizacao")
+                if db.execute(
+                    """SELECT 1 FROM occurrences o WHERE o.protocol IS NULL
+                       AND o.relevance!='nao_financeiro' AND NOT EXISTS
+                       (SELECT 1 FROM issues i WHERE i.occurrence_id=o.occurrence_id) LIMIT 1"""
+                ).fetchone():
+                    raise ValueError("ocorrencia_sem_contabilizacao")
                 conflicts(db)
                 manifest = db.execute(
                     "SELECT path,kind,sha256,bytes FROM sources ORDER BY path"
@@ -604,6 +629,7 @@ def build(root: Path, destination: Path, *, encodings: dict[str, str] | None = N
                     "snap",
                     str(SCHEMA_VERSION),
                     INGESTION_VERSION,
+                    EXCEPTION_INVENTORY_VERSION,
                     packed(encodings),
                     packed(manifest),
                     packed(unavailable),
@@ -613,6 +639,7 @@ def build(root: Path, destination: Path, *, encodings: dict[str, str] | None = N
                     (
                         ("schema", str(SCHEMA_VERSION)),
                         ("ingestion", INGESTION_VERSION),
+                        ("exception_inventory", EXCEPTION_INVENTORY_VERSION),
                         ("snapshot", snapshot),
                     ),
                 )
@@ -653,9 +680,16 @@ class FinancialStore:
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("BEGIN")
             versions = dict(
-                db.execute("SELECT key,value FROM metadata WHERE key IN ('schema','ingestion')")
+                db.execute(
+                    "SELECT key,value FROM metadata "
+                    "WHERE key IN ('schema','ingestion','exception_inventory')"
+                )
             )
-            if versions != {"schema": str(SCHEMA_VERSION), "ingestion": INGESTION_VERSION}:
+            if versions != {
+                "schema": str(SCHEMA_VERSION),
+                "ingestion": INGESTION_VERSION,
+                "exception_inventory": EXCEPTION_INVENTORY_VERSION,
+            }:
                 raise ValueError("versao_financeira_incompativel")
             if self.expected_snapshot is not None and snapshot_id(db) != self.expected_snapshot:
                 raise ValueError("snapshot financeiro alterado")

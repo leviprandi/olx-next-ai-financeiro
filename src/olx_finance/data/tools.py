@@ -11,10 +11,14 @@ from olx_finance.contracts.retrieval import (
     IssueKind,
     PaymentCandidate,
 )
-from olx_finance.contracts.tools import InternalToolResult, SupplierHypothesis, ToolContext
+from olx_finance.contracts.tools import (
+    InternalToolResult,
+    SupplierHypothesis,
+    ToolContext,
+)
 
 from . import normalize as norm
-from .query import Range, normalize_clue
+from .query import normalize_clue
 from .retrieval import (
     QUERY_VERSION,
     Criterion,
@@ -181,16 +185,22 @@ class BoundFinancialTools:
             (args.min_cents, args.max_cents, Clue.AMOUNT, "amount_cents"),
         ):
             if low is not None:
-                interval = Range(low, high)
-                if interval not in set(self._values(field)):
+                intervals = tuple(
+                    value
+                    for value in dict.fromkeys(self._values(field))
+                    if (value.lower, value.upper) == (low, high)
+                )
+                if not intervals:
                     raise ValueError("intervalo_sem_evidencia")
-                criteria.append(Criterion(column, (interval,)))
+                criteria.append(Criterion(column, intervals))
         with self.retrieval.store.read() as db:
             self._snapshot(db)
             ids = candidate_ids(db, criteria) | partial_candidates(db, criteria)
-            gap_ids, auxiliary, source_issues = relevant_gaps(db, criteria, ids)
+            gap_ids, auxiliary, source_issues = relevant_gaps(
+                db, criteria, ids, inventory=self.retrieval.open_protocols
+            )
             candidates, issues = hydrate(db, ids | auxiliary, gap_ids)
-        issues = (*issues, *source_issues)
+        issues = tuple({item.issue_id: item for item in (*issues, *source_issues)}.values())
         for candidate in candidates:
             self._grant("candidate", candidate.candidate_id)
         coverage = self._coverage(
@@ -242,6 +252,6 @@ class BoundFinancialTools:
                 if (proof := verify_xml_duplicate(db, issue, investigate=True))
                 and proof.kind == IssueKind.VERIFIED_DUPLICATE
             )
-        found = (*issues, *verified)
+        found = tuple({item.issue_id: item for item in (*issues, *verified)}.values())
         audit = self._coverage(ctx, "investigacao_lacunas", started, issues=found)
         return InternalToolResult(issues=found, coverage=(audit,))

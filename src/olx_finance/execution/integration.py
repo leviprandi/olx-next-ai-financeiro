@@ -9,6 +9,7 @@ from olx_finance.agent.pipeline import AgentPipeline
 from olx_finance.data.directory import SQLiteOrgDirectory
 from olx_finance.data.retrieval import SQLiteRetrieval
 from olx_finance.data.store import (
+    EXCEPTION_INVENTORY_VERSION,
     INGESTION_VERSION,
     MAX_FILE,
     SCHEMA_VERSION,
@@ -19,13 +20,20 @@ from olx_finance.data.store import (
     paths,
 )
 from olx_finance.data.tools import BoundFinancialTools
+from olx_finance.policy.mode import OperationalMode
 
 
-def sqlite_pipeline(store: FinancialStore, backend: InferenceBackend) -> AgentPipeline:
+def sqlite_pipeline(
+    store: FinancialStore,
+    backend: InferenceBackend,
+    *,
+    mode: OperationalMode | str | None = None,
+) -> AgentPipeline:
     retrieval = SQLiteRetrieval(store)
     directory = SQLiteOrgDirectory(store)
     return AgentPipeline(
         backend=backend,
+        mode=mode,
         retrieval=retrieval,
         directory=directory,
         tools_factory=lambda request, interpretation, result: BoundFinancialTools(
@@ -66,6 +74,7 @@ def validate_snapshot(store: FinancialStore, root: Path, encodings: dict | None 
             "snap",
             str(SCHEMA_VERSION),
             INGESTION_VERSION,
+            EXCEPTION_INVENTORY_VERSION,
             packed(encodings or {}),
             packed(manifest),
             packed(unavailable),
@@ -96,6 +105,7 @@ def validate_snapshot(store: FinancialStore, root: Path, encodings: dict | None 
         "snapshot_sha256": metadata["snapshot"].removeprefix("snap-"),
         "schema": metadata["schema"],
         "ingestao": metadata["ingestion"],
+        "inventario_excecoes": metadata["exception_inventory"],
         "origens_conferidas": len(observed),
         "origens_sem_hash": sum(digest is None for digest, _ in observed.values()),
         "journal": "delete",

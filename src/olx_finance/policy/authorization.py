@@ -6,7 +6,12 @@ conhece o modelo de linguagem: nada do texto do pedido entra aqui.
 
 from olx_finance.contracts.policy import AuthorizationResult, AuthorizationStatus
 from olx_finance.contracts.request import IdentityStatus, Request
-from olx_finance.contracts.retrieval import PaymentCandidate, Quality, RetrievalResult
+from olx_finance.contracts.retrieval import (
+    IssueKind,
+    PaymentCandidate,
+    Quality,
+    RetrievalResult,
+)
 from olx_finance.contracts.verification import CenterOrigin
 from olx_finance.data.catalog import department as department_key
 from olx_finance.data.linkage import material_link
@@ -79,7 +84,16 @@ def _open_center(candidate, center, retrieval):
     """Um vínculo material com centro desconhecido ou divergente limita também o Gate 1."""
     duplicates = verified_duplicate_sources(retrieval, candidate.protocol)
     if any(
-        issue.scope == f"vinculo:{candidate.protocol}" and issue.source not in duplicates
+        issue.source not in duplicates
+        and (
+            issue.scope == f"vinculo:{candidate.protocol}"
+            or (
+                issue.scope == f"protocolo:{candidate.protocol}"
+                and issue.source is not None
+                and issue.kind in (IssueKind.INVALID_FIELD, IssueKind.UNPARSED_FRAGMENT)
+                and "protocol" in issue.affected_fields
+            )
+        )
         for issue in retrieval.issues
     ):
         return True

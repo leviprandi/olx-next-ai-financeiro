@@ -17,7 +17,12 @@ from pydantic import ValidationError
 from olx_finance.contracts.interpretation import InterpretedRequest
 from olx_finance.contracts.policy import AuthorizationStatus
 from olx_finance.contracts.request import Request
-from olx_finance.contracts.retrieval import PaymentCandidate, RetrievalResult
+from olx_finance.contracts.retrieval import (
+    CoverageStatus,
+    IssueKind,
+    PaymentCandidate,
+    RetrievalResult,
+)
 from olx_finance.contracts.tools import (
     ARGUMENT_MODELS,
     AuthorizedSummary,
@@ -542,6 +547,20 @@ class Investigator:
 
     def _expose(self, request, state: _State, incoming_candidates) -> None:
         """Gate 1: só resumos de candidatos com autorização demonstrada chegam ao modelo."""
+        open_issues = set(state.identification.gap_ids) | set(state.identification.conflict_ids)
+        uncertain = any(
+            query.required and query.status in (CoverageStatus.FAILED, CoverageStatus.PENDING)
+            for query in state.retrieval.coverage
+        ) or any(
+            issue.issue_id in open_issues
+            and (issue.scope is None or issue.kind == IssueKind.SOURCE_UNAVAILABLE)
+            for issue in state.retrieval.issues
+        )
+        if uncertain:
+            state.candidate_refs.clear()
+            state.supplier_refs.clear()
+            state.view = ()
+            return
         ctx = ToolContext(
             request_id=request.request_id,
             requester=request.requester,

@@ -28,10 +28,17 @@ from olx_finance.contracts.retrieval import (
 )
 
 from . import normalize as norm
-from .fragments import xml_duplicate_comparison, xml_protocol_values
+from .fragments import verified_xml_protocol, xml_duplicate_comparison
 from .linkage import LINK_PAIRS
 from .query import COLUMNS, Range, normalize_clue
-from .store import FinancialStore, decode_occurrence, opaque, packed, snapshot_id, source_ref
+from .store import (
+    FinancialStore,
+    decode_occurrence,
+    opaque,
+    packed,
+    snapshot_id,
+    source_ref,
+)
 
 QUERY_VERSION = "5.0"
 OCCURRENCE_COLUMNS = "occurrence_id,file_id,position,state,facts"
@@ -55,7 +62,7 @@ class Criterion:
             params.append(packed(literals))
         for value in self.values:
             if isinstance(value, Range):
-                if self.column == "amount_cents":
+                if self.column == "amount_cents" and not value.signed:
                     low, high = sorted((abs(value.lower), abs(value.upper)))
                     if value.lower <= 0 <= value.upper:
                         low = 0
@@ -182,7 +189,20 @@ def candidate_ids(db, criteria):
     }
 
 
-def relevant_gaps(db, criteria, target_ids=()):
+def protocol_gap_inventory(db):
+    for occurrence_id, payload in db.execute(
+        """SELECT o.occurrence_id,i.payload FROM occurrences o
+           LEFT JOIN issues i USING (occurrence_id)
+           WHERE o.protocol IS NULL AND o.relevance!='nao_financeiro'
+             AND json_extract(o.facts,'$.protocol.quality')
+                 IN ('invalid','parse_failed','unknown_truncated')"""
+    ):
+        if payload is None:
+            raise sqlite3.IntegrityError("lacuna_sem_evidencia")
+        yield occurrence_id, DataIssue.model_validate_json(payload)
+
+
+def relevant_gaps(db, criteria, target_ids=(), *, inventory=protocol_gap_inventory):
     """Cobertura por solicitação e por possível vínculo a ocorrências conhecidas."""
     protocol = next((item for item in criteria if item.column == "protocol"), None)
     others = tuple(item for item in criteria if item is not protocol)
@@ -241,37 +261,47 @@ def relevant_gaps(db, criteria, target_ids=()):
     # autônomo, com protocolo comprovadamente vazio e data/valor validados no
     # elemento de abertura, tem alcance avaliável pelas duas regras da PI-04.
     segments = db.execute(
-        """SELECT occurrence_id FROM occurrences
+        """SELECT occurrence_id,file_id,position,state FROM occurrences
            WHERE (parsing IN ('gap','truncated') AND relevance!='nao_financeiro'
                   AND (bounded=0 OR protocol IS NULL))
               OR (protocol IS NULL AND layout IN ('xml_v1','xml_v2')
                   AND json_extract(facts,'$.protocol.original')='estrutura XML não mapeada')"""
     ).fetchall()
-    material_ids = {ident for ident, _ in rows} | {entry[0] for entry in traces}
-    contextual = {}
-    if target_ids and (
-        protocol or any(c.column in ("payment_date", "amount_cents") for c in others)
-    ):
-        contextual = {
-            ident: source_ref(file_id, position, SourceState(state))
-            for ident, file_id, position, state in db.execute(
-                """WITH targets AS MATERIALIZED (
-                    SELECT payment_date,amount_cents FROM occurrences
-                    WHERE protocol IS NOT NULL AND candidate_id IN (SELECT value FROM json_each(?))
-                )
-                SELECT a.occurrence_id,a.file_id,a.position,a.state FROM occurrences a
-                WHERE a.parsing='gap' AND a.bounded=1 AND a.protocol IS NULL
-                AND a.candidate_id IS NOT NULL AND a.layout='xml_v2'
-                AND a.occurrence_id NOT IN (SELECT value FROM json_each(?))
-                AND EXISTS (SELECT 1 FROM targets)
-                AND NOT EXISTS (
-                    SELECT 1 FROM targets p
-                    WHERE p.payment_date IS NULL OR p.amount_cents IS NULL
-                    OR p.payment_date=a.payment_date OR p.amount_cents=a.amount_cents
-                )""",
-                (match_targets, packed(sorted(material_ids))),
+    # O inventário de campos degradados independe de fragment_hints. A única
+    # identidade de um campo não extraído aceita aqui vem de folhas completas
+    # verificadas pelo parser, registrada no defeito durante a ingestão.
+    scoped, possible_competitors = [], {}
+    target_protocols = {
+        row[0]
+        for row in db.execute(
+            "SELECT protocol FROM payments WHERE candidate_id IN (SELECT value FROM json_each(?))",
+            (match_targets,),
+        )
+        if row[0]
+    } | set(protocol.values if protocol else ())
+    for occurrence_id, issue in inventory(db):
+        scope = issue.scope
+        if scope and scope.startswith("protocolo:"):
+            # A consulta por evidência financeira também pode encontrar um
+            # concorrente cuja identidade teve recuperação estrutural.
+            if scope.removeprefix("protocolo:") in target_protocols:
+                scoped.append(issue)
+            else:
+                possible_competitors[occurrence_id] = issue
+        else:
+            scoped.append(issue)
+    if possible_competitors and not protocol:
+        scoped.extend(
+            possible_competitors[ident]
+            for (ident,) in db.execute(
+                f"SELECT occurrence_id FROM occurrences "
+                f"WHERE occurrence_id IN (SELECT value FROM json_each(?)) AND {where}",
+                (packed(sorted(possible_competitors)), *params),
             )
-        }
+        )
+    compatible_ids = {ident for ident, _ in rows}
+    material_ids = compatible_ids | {entry[0] for entry in traces}
+    residual, unresolved_originals = original_protocol_scope(db, match_targets, material_ids)
     issue_rows = db.execute(
         "SELECT i.payload FROM issues i JOIN sources s ON s.file_id=i.file_id "
         "WHERE i.occurrence_id IS NULL AND s.kind!='catalog'"
@@ -289,44 +319,103 @@ def relevant_gaps(db, criteria, target_ids=()):
         )
         for ident, protocol, file_id, position, state in traces
     )
-    issues.extend(trace_issues)
-    for issue in trace_issues:
+    issues.extend((*trace_issues, *scoped))
+    for issue in (*scoped, *trace_issues):
         if proof := verify_xml_duplicate(db, issue):
             issues.append(proof)
     occurrence_ids = {ident for ident, _ in rows if ident}
     auxiliary = {candidate for _, candidate in rows if candidate}
-    if db.execute(
-        "SELECT 1 FROM occurrences WHERE relevance='auxiliar' AND bounded=1 LIMIT 1"
-    ).fetchone():
-        issues.append(
+    issues.extend(residual)
+    residual_sources = {item.source for item in residual}
+    segment_ids = {
+        ident
+        for ident, file_id, position, state in segments
+        if source_ref(file_id, position, SourceState(state)) not in residual_sources
+    }
+    return occurrence_ids | segment_ids | unresolved_originals, auxiliary, issues
+
+
+def original_protocol_scope(db, targets, material_ids):
+    """Delimitação observável, restrita à ausência original em origem demonstrada."""
+    snapshot = snapshot_id(db)
+    admitted, unresolved = [], set()
+    for ident, file_id, position, state, parsing, empty, compared in db.execute(
+        """WITH targets AS MATERIALIZED (
+               SELECT candidate_id,
+                   CASE WHEN count(DISTINCT supplier_id)=1 THEN min(supplier_id) END AS supplier_id,
+                   CASE WHEN count(DISTINCT payment_date)=1 THEN min(payment_date) END AS payment_date,
+                   CASE WHEN count(DISTINCT amount_cents)=1 THEN min(amount_cents) END AS amount_cents,
+                   CASE WHEN count(DISTINCT cost_center)=1 THEN min(cost_center) END AS cost_center
+               FROM occurrences WHERE protocol IS NOT NULL
+                 AND candidate_id IN (SELECT value FROM json_each(?))
+               GROUP BY candidate_id
+           ), originals AS MATERIALIZED (
+               SELECT a.*,
+                   a.layout='xml_v2' AND a.parsing IN ('intact','recovered')
+                   AND NOT EXISTS (SELECT 1 FROM json_each(a.raw) WHERE type!='null') AS empty
+               FROM occurrences a
+               WHERE a.protocol IS NULL AND a.candidate_id IS NOT NULL AND a.bounded=1
+                 AND json_extract(a.facts,'$.protocol.quality')
+                     IN ('original_absent','original_empty')
+           )
+           SELECT a.occurrence_id,a.file_id,a.position,a.state,a.parsing,a.empty,
+               EXISTS (SELECT 1 FROM targets) AND NOT EXISTS (
+                   SELECT 1 FROM targets p WHERE
+                       (a.supplier_id=p.supplier_id AND a.cost_center IS NOT NULL
+                        AND a.cost_center IS NOT p.cost_center)
+                       OR COALESCE(
+                           (a.payment_date!=p.payment_date AND a.amount_cents!=p.amount_cents)
+                           OR (a.parsing IN ('intact','recovered')
+                               AND a.supplier_id!=p.supplier_id
+                               AND (a.payment_date!=p.payment_date
+                                    OR a.amount_cents!=p.amount_cents)), 0
+                       )=0
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM json_each(a.raw) x
+                   WHERE x.key GLOB 'coluna:*' OR x.key GLOB 'campo:*'
+                      OR x.key GLOB 'xml_atributo:*' OR x.key GLOB 'xml_filho:*'
+                      OR x.key GLOB 'xml_texto:*'
+               )
+           FROM originals a""",
+        (targets,),
+    ):
+        if ident in material_ids or not (empty or compared):
+            unresolved.add(ident)
+            continue
+        fields = (
+            ()
+            if empty
+            else ("payment_date", "amount_cents")
+            if parsing == "gap"
+            else ("supplier_id", "payment_date", "amount_cents")
+        )
+        scope = (
+            "registro_vazio_em_layout_documentado"
+            if empty
+            else "lacunas_delimitadas_com_data_e_valor_incompativeis"
+            if parsing == "gap"
+            else "ausencia_original_com_confronto_contextual"
+        )
+        admitted.append(
             DataIssue(
-                issue_id=opaque("is", snapshot_id(db), "auxiliares_delimitados"),
+                issue_id=opaque("is", snapshot, ident, scope),
                 kind=IssueKind.HISTORICAL_UNCERTAINTY,
-                scope="ocorrencias_auxiliares_preservadas_sem_vinculo_material",
+                source=source_ref(file_id, position, SourceState(state)),
+                scope=scope,
+                affected_fields=fields,
             )
         )
-    issues.extend(
-        DataIssue(
-            issue_id=opaque("is", snapshot_id(db), ident, "lacuna_contextual"),
-            kind=IssueKind.HISTORICAL_UNCERTAINTY,
-            source=ref,
-            scope="lacunas_delimitadas_com_data_e_valor_incompativeis",
-            affected_fields=("payment_date", "amount_cents"),
-        )
-        for ident, ref in sorted(contextual.items())
-    )
-    return (
-        occurrence_ids | ({ident for (ident,) in segments} - contextual.keys()),
-        auxiliary,
-        issues,
-    )
+    return admitted, unresolved
 
 
 def verify_xml_duplicate(db, issue, *, investigate=False):
     """Confronta protocolos integrais das folhas de origem, sem validar por rastro."""
-    if issue.source is None or not (issue.scope or "").startswith("vinculo:"):
+    if issue.source is None:
         return None
-    protocol = issue.scope.removeprefix("vinculo:")
+    prefix, _, protocol = (issue.scope or "").partition(":")
+    if prefix not in {"vinculo", "protocolo"}:
+        return None
     fields = ",".join(DUPLICATE_FIELDS)
     row = db.execute(
         f"""SELECT json_extract(facts,'$.protocol.original'),{fields},
@@ -338,11 +427,7 @@ def verify_xml_duplicate(db, issue, *, investigate=False):
     ).fetchone()
     if row is None:
         return None
-    values = xml_protocol_values(row[0])
-    try:
-        if not values or {norm.protocol(value) for value in values} != {protocol}:
-            return None
-    except ValueError:
+    if verified_xml_protocol(row[0]) != protocol:
         return None
     peers = db.execute(
         f"""SELECT {fields},copy_number,json_extract(raw,'$.xml_origem'),state
@@ -357,7 +442,9 @@ def verify_xml_duplicate(db, issue, *, investigate=False):
     }
     if conflicts:
         return DataIssue(
-            issue_id=opaque("is", issue.issue_id, "conflito_confirmado"),
+            issue_id=opaque(
+                "is", issue.source.file_id, issue.source.position, protocol, "conflito"
+            ),
             kind=IssueKind.MATERIAL_CONFLICT,
             source=issue.source,
             scope=f"protocolo:{protocol}",
@@ -365,8 +452,8 @@ def verify_xml_duplicate(db, issue, *, investigate=False):
         )
     if not investigate or None in row[1:6]:
         return None
-    # O registro deve repetir uma via íntegra em todos os campos preservados.
-    # Concordância só nos campos pesquisáveis não descarta outra via ou conteúdo.
+    # A árvore inteira precisa corresponder à via íntegra após verificar o
+    # protocolo repetido e a representação monetária definida pelo XML v1.
     comparison = xml_duplicate_comparison(row[6], protocol)
     if comparison is None or not any(
         peer[:5] == row[1:6]
@@ -376,7 +463,7 @@ def verify_xml_duplicate(db, issue, *, investigate=False):
     ):
         return None
     return DataIssue(
-        issue_id=opaque("is", issue.issue_id, "duplicata_confirmada"),
+        issue_id=opaque("is", issue.source.file_id, issue.source.position, protocol, "duplicata"),
         kind=IssueKind.VERIFIED_DUPLICATE,
         source=issue.source,
         scope=f"protocolo:{protocol}",
@@ -464,14 +551,31 @@ def partial_candidates(db, criteria):
 class SQLiteRetrieval:
     def __init__(self, store: FinancialStore):
         self.store = store
+        self._protocol_gap_cache: tuple[str, tuple[tuple[str, DataIssue], ...]] | None = None
+
+    def open_protocols(self, db):
+        snapshot = snapshot_id(db)
+        cache = self._protocol_gap_cache
+        if cache is None or cache[0] != snapshot:
+            cache = (snapshot, tuple(protocol_gap_inventory(db)))
+            self._protocol_gap_cache = cache
+        return cache[1]
 
     def retrieve(self, request: Request, interpretation: InterpretedRequest) -> RetrievalResult:
         interpretation.verify_evidence(request.text)
         with self.store.read() as db:
-            return self.retrieve_in_snapshot(db, request, interpretation)
+            return self.retrieve_in_snapshot(
+                db, request, interpretation, inventory=self.open_protocols
+            )
 
     @staticmethod
-    def retrieve_in_snapshot(db, request: Request, interpretation: InterpretedRequest):
+    def retrieve_in_snapshot(
+        db,
+        request: Request,
+        interpretation: InterpretedRequest,
+        *,
+        inventory=protocol_gap_inventory,
+    ):
         interpretation.verify_evidence(request.text)
         snapshot = snapshot_id(db)
         coverage = []
@@ -522,7 +626,9 @@ class SQLiteRetrieval:
             started = time.perf_counter_ns()
             try:
                 if gap_query:
-                    occurrence_gaps, ids, source_issues = function(db, criteria, selected)
+                    occurrence_gaps, ids, source_issues = function(
+                        db, criteria, selected, inventory=inventory
+                    )
                     gaps.update(occurrence_gaps)
                 else:
                     ids, source_issues = function(db, criteria), []
