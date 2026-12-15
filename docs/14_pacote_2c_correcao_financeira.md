@@ -40,7 +40,7 @@ por ID e hash no preflight.
 
 ## Verificação (DEV, sintética)
 
-`uv sync --locked`, `pytest` (267 testes), `ruff check`, `ruff format --check` e
+`uv sync --locked`, `pytest` (270 testes), `ruff check`, `ruff format --check` e
 `git diff --check` passaram. Os testes novos (`tests/test_pacote2c.py`) cobrem os
 14 cenários obrigatórios. Três expectativas antigas de `test_finance_data.py`
 mudaram porque codificavam o defeito (auxiliar de outro fornecedor e trecho

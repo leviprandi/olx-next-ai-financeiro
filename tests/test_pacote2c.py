@@ -603,3 +603,37 @@ def test_inventory_reconciles_populations_and_systemic_indicator(dataset):  # no
     metrics = measure(store, [search(clue(Clue.PROTOCOL, P1)), search(clue(Clue.PROTOCOL, P2))])
     assert metrics["bloqueio_generalizado"] is False
     assert metrics["fracao_pedidos_com_lacuna_relevante"] <= SYSTEMIC_SHARE
+
+
+def test_absent_field_in_earlier_copy_does_not_block_valid_second_copy(dataset):  # noqa: F811
+    first = HEADER + "\n" + line(P1, date="")
+    store = rebuilt(dataset, {"comprovantes/txt/anterior1.txt": first})
+    with store.read() as db:
+        assert db.execute(
+            "SELECT count(*) FROM issues WHERE json_extract(payload,'$.kind')='campo_invalido'"
+        ).fetchone()[0]
+    result = decide(store, clue(Clue.PROTOCOL, P1))
+    assert result.row.acao == Action.SEND and result.row.Protocolo == P1
+
+
+def test_invalid_field_in_earlier_copy_keeps_blocking(dataset):  # noqa: F811
+    first = HEADER + "\n" + line(P1, date="31/02/2026")
+    store = rebuilt(dataset, {"comprovantes/txt/anterior2.txt": first})
+    result = decide(store, clue(Clue.PROTOCOL, P1))
+    assert result.row.acao == Action.ESCALATE
+    assert result.decision.reason == DecisionReason.QUALITY
+
+
+def test_unknown_copy_number_blocks_unless_selected_is_second(dataset):  # noqa: F811
+    unknown = (
+        HEADER
+        + "\n"
+        + line(P2, amount="150,00", name="Bosque Lunar", tax=TAX_OTHER).replace(";1", ";9")
+    )
+    store = rebuilt(dataset, {"comprovantes/txt/via9.txt": unknown})
+    # P2 só tem via 1: uma via de número desconhecido pode ser a segunda e impede o envio.
+    result = decide(store, clue(Clue.PROTOCOL, P2), sender="dois@example.test")
+    assert result.row.acao != Action.SEND
+    # P1 já tem uma segunda via válida: a via desconhecida não pode superá-la.
+    store = rebuilt(dataset, {})
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND
