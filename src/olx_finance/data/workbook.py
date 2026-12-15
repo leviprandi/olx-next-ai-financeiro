@@ -1,6 +1,5 @@
 """Leitura XLSX passiva, com inspeção da representação exata das células numéricas."""
 
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -175,8 +174,7 @@ OTHER_LABELS = frozenset(
     }
 )
 CRITICAL = ("protocol", "date", "amount", "tax_id", "center", "copy")
-HOLD_SHARE = 0.25
-TOTAL = re.compile(r"(?:sub)?(?:total|totais)\b|soma\b")
+TOTAL = frozenset(("total", "totais", "subtotal", "soma"))
 
 
 def worksheet_headings(row) -> list[str | None] | None:
@@ -193,61 +191,20 @@ def worksheet_headings(row) -> list[str | None] | None:
     return None
 
 
-def accepts(field: str, text: str, cell) -> bool:
-    try:
-        match field:
-            case "protocol":
-                norm.protocol(text)
-            case "tax_id":
-                norm.tax_id(text)
-            case "center":
-                norm.center(text)
-            case "date":
-                return bool(cell.is_date)
-            case "amount":
-                norm.amount(text)
-            case "copy":
-                norm.copy_number(text)
-    except ValueError, ArithmeticError:
-        return False
-    return True
-
-
-def uncertain_fields(columns, header, rows, numbers):
-    """Campos críticos sem alias que uma coluna sem alias poderia conter.
-
-    O conteúdo nunca estabelece a finalidade de uma coluna: não há atribuição por formato.
-    Se uma coluna sem alias puder conter o campo ausente, ele permanece incerto
-    (``Unreadable``), e não ausente ou presumido.
-    """
-    width = max([len(columns), *(len(row) for _, row in rows)], default=0)
-    unmapped = [
-        index
-        for index in range(width)
-        if (index >= len(columns) or not columns[index])
-        and not (
-            index < len(header)
-            and isinstance(header[index].value, str)
-            and norm.name(header[index].value) in OTHER_LABELS
-        )
-    ]
-    present = {column for column in columns if column}
-    uncertain = set()
-    for index in unmapped:
-        items = [
-            (str(cell_value(row[index], numbers, "")), row[index])
-            for _, row in rows
-            if index < len(row) and row[index].value is not None
-        ]
-        items = [(text, cell) for text, cell in items if text.strip()]
-        if not items:
-            continue
-        for field in CRITICAL:
-            if field not in present and (
-                sum(accepts(field, text, cell) for text, cell in items) / len(items) >= HOLD_SHARE
-            ):
-                uncertain.add(field)
-    return uncertain
+def unassigned_fields(columns, header, rows):
+    """Sem papel demonstrado para uma coluna ocupada, ausência não é comprovada."""
+    known = {i for i, key in enumerate(columns) if key is not None}
+    known.update(
+        i
+        for i, cell in enumerate(header)
+        if isinstance(cell.value, str) and norm.name(cell.value) in OTHER_LABELS
+    )
+    uncertain = any(
+        cell.value is not None and i not in known
+        for row in (header, *(row for _, row in rows))
+        for i, cell in enumerate(row)
+    )
+    return set(CRITICAL).difference(columns) if uncertain else set()
 
 
 def equivalent(key: str, values) -> bool:
@@ -273,6 +230,28 @@ def equivalent(key: str, values) -> bool:
 
 def joined(row) -> str:
     return " | ".join(str(cell.value) for cell in row if cell.value is not None)
+
+
+def is_total(filled, columns, numbers):
+    if len(filled) != 2:
+        return False
+    (label_index, label), (amount_index, cell) = filled
+    if (
+        norm.name(str(label.value)) not in TOTAL
+        or amount_index >= len(columns)
+        or columns[amount_index] != "amount"
+        or (label_index < len(columns) and columns[label_index] is not None)
+        or cell.is_date
+    ):
+        return False
+    value = cell_value(cell, numbers, "amount")
+    if value is None or isinstance(value, Unreadable):
+        return False
+    try:
+        norm.amount(value)
+    except ValueError, ArithmeticError:
+        return False
+    return True
 
 
 def excel(data: bytes) -> Iterator[Record]:
@@ -301,17 +280,14 @@ def excel(data: bytes) -> Iterator[Record]:
                     fragment=joined(row),
                 )
         for header_row, header, labels, body in blocks:
-            uncertain = uncertain_fields(labels, header, body, numbers)
+            uncertain = unassigned_fields(labels, header, body)
             columns = list(labels)
             for number, row in body:
                 position = f"{prefix}/linha:{number}"
-                first = next((str(c.value) for c in row if c.value is not None), "")
-                texts = [str(c.value) for c in row if c.value is not None]
-                if (
-                    TOTAL.match(norm.name(first))
-                    and not any(norm.PROTO.search(t) or norm.TAX.search(t) for t in texts)
-                    and not any(c.is_date for c in row)
-                ):
+                filled = [(i, c) for i, c in enumerate(row) if c.value is not None]
+                # Rótulo exato seguido somente pelo total na coluna de valor conhecida.
+                # Uma data, um fornecedor ou outra evidência nunca é descartada por formato.
+                if is_total(filled, columns, numbers):
                     yield gap(
                         position,
                         "xlsx",

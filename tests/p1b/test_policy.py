@@ -184,7 +184,9 @@ def test_bounded_set_entirely_denied_escalates_without_arbitrary_reference():
 def test_ambiguous_with_coverage_gap_is_not_a_proven_denial():
     ret = retrieval(two_candidates(("CC-OPS-01", "CC-OPS-01")), issues=[issue("i1")])
     decision, *_ = run(make_request(), AMBIGUOUS_REQUEST, ret)
-    assert decision.action == A.CLARIFY and decision.references.protocols == ()
+    # A lacuna sem alcance continuaria após a resposta do solicitante.
+    assert decision.action == A.ESCALATE and decision.reason == DecisionReason.QUALITY
+    assert decision.references.protocols == ()
 
 
 def test_clarify_lists_only_up_to_six_protocols_with_ellipsis_in_row():

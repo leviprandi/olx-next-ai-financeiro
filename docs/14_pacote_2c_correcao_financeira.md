@@ -167,3 +167,71 @@ Suíte: 390 testes aprovados.
 - `AAAAMMDD` e inteiros em texto livre não são sinal. Uma linha de preâmbulo TXT/Excel só com `20260908 640,10` deixa de ser sinal forte e passa a ser classificada só pelo valor. Fora de XML não há contexto de campo.
 - Datas com separadores misturados ou ano de 3 dígitos não são mais reconhecidas, porque o normalizador não as aceita.
 - Um campo explícito inválido (`valor="abc"`) bloqueia todo pedido que não o refute, conforme o contrato. O alarme de bloqueio mede a incidência.
+
+## Intervenção final PI-04
+
+As seções anteriores são o histórico do 2C, inclusive as regras superadas de
+reconhecimento genérico e exclusão. A política ratificada está nas
+[decisões vigentes](05_decisoes_arquiteturais.md#intervenção-final-de-15122026).
+
+- Ingestão **4**, esquema **3**, consulta **4.0**, entrada **pi04**. A versão
+  anterior é preservada em seu snapshot e branch. Checkpoints com configuração
+  incompatível exigem outro diretório de execução.
+- XML, TXT e Excel continuam especializados. O campo financeiro é lido por
+  posição ou caminho contratado e validado integralmente. A recuperação de
+  registros XML completos permanece. Em bloco malformado com fronteira
+  demonstrada, um atributo no início íntegro de Registro ou um protocolo
+  completo isolado e validado no caminho direto de pagamento pode fornecer o
+  fato preservado. A ocorrência continua em quarentena.
+- O índice de rastros registra indícios positivos de identidade em contexto.
+  Um identificador integral em coluna Excel ainda sem alias qualifica apenas
+  uma pista da ocorrência, sem atribuir papel à coluna. Valores reconhecidos
+  como moeda e conteúdo XML desconhecido ficam fora desse índice de identidade.
+  Lacunas sem alcance demonstrado continuam impeditivas.
+- A concorrência usa os critérios sustentados pelo pedido e preserva o
+  desconhecido. O vínculo compara pares de fornecedor, data e centavos
+  assinados dentro de uma ocorrência, inclusive quando outro campo diverge. O
+  registro de cobertura distingue risco histórico de lacuna impeditiva. O
+  backend reavalia depois da investigação e registra na auditoria o risco
+  residual efetivamente aceito. A regra de autorização continua determinística.
+- As expectativas 2C que autorizavam por aparência foram convertidas em
+  regressões de preservação do conteúdo e bloqueio quando seu alcance é
+  desconhecido. Há controles positivos com metadado estrutural, outra
+  identidade validada, T3 autorizado, esclarecimento por valor e confirmação
+  cadastral pela ferramenta existente. A suíte PI-04 preserva o teste de perda
+  irreversível e demonstra que uma dupla concordante continua impeditiva após
+  a degradação do protocolo.
+- O diagnóstico histórico 2B é contextual. Por inclusão-exclusão, 14.811
+  ocorrências sem protocolo continham apenas data entre CNPJ, data e valor
+  materializados. O gate preserva concorrentes com coincidência de data e
+  outros campos desconhecidos. Sua incidência nos 120 pedidos e os efeitos de
+  aliases ainda exigem medição privada. A equivalência de históricos após
+  perda de identidade significa que um envio com T3 pode estar incorreto.
+
+### Roteiro privado após aprovação independente
+
+Execute no kit conferido do hash aprovado. O script existente usa o banco
+financeiro-pi04.db e a pasta pi04 nos caminhos privados informados. Aponte
+OLX_SPLIT para a partição congelada original de 194 grupos e OLX_CASES para as
+interpretações ancoradas dos 120 pedidos de desenvolvimento, no formato de
+evaluation.finance_data. O gate de bloqueio verifica o conjunto completo e
+vincula seus hashes ao snapshot. Se os casos estiverem indisponíveis, o gate
+fica pendente.
+
+~~~bash
+export OLX_DB="$OLX_P2/financeiro-pi04.db"
+bash scripts/executar_pacote2c.sh conferir
+bash scripts/executar_pacote2c.sh particao
+bash scripts/executar_pacote2c.sh snapshot
+bash scripts/executar_pacote2c.sh preflight
+bash scripts/executar_pacote2c.sh bloqueio
+bash scripts/executar_pacote2c.sh retomar
+~~~
+
+Revise a amostra integrada e a autorização independente. Complete o
+desenvolvimento, congele e execute a reserva apenas se os gates anteriores
+passarem. Resultados a revisar incluem impedimentos efetivos, T3,
+identificação, concorrência, erros de autorização, qualidade do
+esclarecimento, tempo e throughput observado. Só compartilhe agregados
+sanitizados. A projeção precisa do throughput medido na intervenção. O lote
+oficial continua bloqueado até autorização expressa.

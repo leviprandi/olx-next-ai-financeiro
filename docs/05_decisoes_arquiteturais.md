@@ -281,3 +281,33 @@ Só trecho delimitado com protocolo ou CNPJ contradizendo o pedido sai do escopo
 sem protocolo nunca é identidade, e seu impedimento é interno, sem pedido de informação.
 Convenção de data indeterminada é preservada como invalidez, nunca invertida. Ingestão 3,
 esquema 2 e consulta 3.0. Detalhes em [14_pacote_2c_correcao_financeira.md](14_pacote_2c_correcao_financeira.md).
+
+## Intervenção final de 15/12/2026
+
+O candidato ratificou PI-01 a PI-06 e a revisão de PI-04 sobre identificação e
+cobertura. Esta seção atualiza esses aspectos de D15 e D18. D14, D16, D21, D23,
+R1, R2 e a política oficial de autorização continuam aplicáveis. O procedimento,
+os testes e as versões estão no [registro da intervenção](14_pacote_2c_correcao_financeira.md#intervenção-final-pi-04).
+
+A recuperação avalia separadamente a compatibilidade com o pedido e a hipótese
+de outra ocorrência pertencer ao pagamento. Protocolo verificado agrupa as vias.
+Campos íntegros em contexto de layout podem delimitar a busca. Rastro em campo
+danificado e dois fatos concordantes numa mesma ocorrência justificam investigar
+um vínculo. Eles não certificam identidade ou independência. Uma concordância
+isolada pode manter um concorrente compatível com o pedido. Localização em
+arquivo distinto, ausência de indício e coincidência lexical não resolvem um
+conflito.
+
+T1 impede a conclusão. T2 registra uma hipótese respaldada para investigação.
+T3 permite documentar o risco histórico de ocorrências auxiliares delimitadas,
+apenas com identidade positiva, cobertura obrigatória, ausência de incerteza
+material e demais requisitos de envio. A identificação exige protocolo literal
+validado ou ao menos dois critérios independentes do pedido, conjuntamente
+suficientes no conjunto observável. T4 exige prova positiva de irrelevância ou
+resolução. O conjunto interno independe de autorização. O Gate 1 protege a
+projeção ao modelo e o Gate 2 aplica a autorização antes da decisão de envio.
+
+**Limitação P3-B.** Históricos distintos podem produzir a mesma ocorrência após
+perda de identidade. Mesmo um envio elegível com T3 pode estar incorreto em um
+desses históricos. T3 registra essa limitação e nunca resolve um centro, uma
+via, folha, concorrência ou conflito material ainda observável.

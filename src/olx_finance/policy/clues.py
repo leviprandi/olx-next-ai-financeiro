@@ -25,10 +25,10 @@ class Compat(StrEnum):
 class AmountRange:
     low: int
     high: int
+    signed: bool = False
 
     def contains(self, cents: int) -> bool:
-        # Compara magnitudes: o sinal do layout (estornos) não faz parte da linguagem do pedido.
-        return self.low <= abs(cents) <= self.high
+        return self.low <= (cents if self.signed else abs(cents)) <= self.high
 
 
 @dataclass
@@ -56,11 +56,13 @@ class Clues:
         return sum((self.has_supplier, bool(self.amounts), bool(self.dates), bool(self.centers)))
 
 
-def _amount_range(mention: Mention) -> AmountRange | None:
+def amount_window(mention: Mention) -> AmountRange | None:
     money = parse_money(mention.literal, approximate=mention.precision == Precision.APPROXIMATE)
     if money is None:
         return None
-    return AmountRange(money.cents - money.tolerance_cents, money.cents + money.tolerance_cents)
+    return AmountRange(
+        money.cents - money.tolerance_cents, money.cents + money.tolerance_cents, money.signed
+    )
 
 
 def protocol_key(value: str) -> str:
@@ -83,7 +85,7 @@ def extract_clues(interpretation: InterpretedRequest, reference_at: datetime) ->
                 (clues.protocols if active else clues.excluded_protocols).add(token)
                 clues.protocols_alternative |= mention.status == MentionStatus.ALTERNATIVE
             case Clue.AMOUNT:
-                found = _amount_range(mention)
+                found = amount_window(mention)
                 if found is None:
                     clues.unresolved.append(Clue.AMOUNT)
                 else:

@@ -303,11 +303,11 @@ def test_unknown_gap_and_compatible_orphan_never_become_false_uniqueness(dataset
     store = FinancialStore(destination)
     retrieval = SQLiteRetrieval(store)
     result = retrieval.retrieve(*search(clue(Clue.PROTOCOL, P2), clue(Clue.AMOUNT, "150,00")))
-    # Pacote 2C (A2): o auxiliar de outro fornecedor é incompatível com P2 e sai do escopo;
-    # o auxiliar compatível permanece, sem ser fundido nem promovido a identidade.
+    # PI-04 conserva o auxiliar com dois fatos concordantes, mesmo com CNPJ divergente.
     orphans = [candidate for candidate in result.candidates if candidate.protocol is None]
-    assert len(orphans) == 1
-    orphan = orphans[0]
+    assert len(orphans) == 2
+    assert {item.occurrences[0].supplier_id.value for item in orphans} == {TAX, TAX_OTHER}
+    orphan = next(item for item in orphans if item.occurrences[0].supplier_id.value == TAX_OTHER)
     assert orphan.occurrences[0].supplier_id.value == TAX_OTHER
     assert orphan.occurrences[0].protocol.quality == Quality.ORIGINAL_EMPTY
     assert orphan.occurrences[0].source.state == SourceState.QUARANTINED
@@ -464,8 +464,9 @@ def test_financial_tools_context_and_references(store_with_tail):
     found = backend.buscar_pagamentos(
         PaymentSearchArgs(protocol=P1, supplier_ref=supplier.evidence_ref), context
     )
-    # Pacote 2C (A2): o auxiliar Aurora de 18/09 contradiz data e valor de P1 e sai do escopo.
-    assert {item.protocol for item in found.candidates} == {P1}
+    # Data e valor de P1 não foram critérios do pedido: o fornecedor coincidente
+    # continua uma hipótese interna, separada do protocolo e da projeção autorizada.
+    assert {item.protocol for item in found.candidates} == {P1, None}
     assert found.coverage[0].required is False
     assert (
         len(backend.consultar_ocorrencias(OccurrenceArgs(candidate_ref=ref), context).occurrences)
@@ -493,7 +494,8 @@ def test_minimized_false_ambiguity_measure(store_with_tail):
     assert metrics["pedidos_com_lacuna_relevante"] == 2
     # O campo inválido do terceiro protocolo também entra no contrafactual global.
     assert metrics["pedidos_em_que_escopo_excluiu_lacunas"] == 2
-    assert metrics["lacunas_excluidas_por_pedido_somadas"] == 4
+    # O auxiliar de P2 continua no escopo pela dupla data/valor, apesar do CNPJ.
+    assert metrics["lacunas_excluidas_por_pedido_somadas"] == 3
     assert "Aurora" not in json.dumps(metrics)
 
 

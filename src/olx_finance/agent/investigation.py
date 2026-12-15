@@ -194,11 +194,10 @@ def merge_retrieval(
 def is_grounded(identification: IdentificationResult, authorizations: dict[str, Any]) -> bool:
     """Decisão já fundamentada: investigar não pode mudar a conclusão (D07)."""
     status = identification.status
-    if status in (
-        IdentificationStatus.CONCLUSIVE_ABSENCE,
-        IdentificationStatus.INSUFFICIENT_INFORMATION,
-    ):
+    if status == IdentificationStatus.CONCLUSIVE_ABSENCE:
         return True
+    if status == IdentificationStatus.INSUFFICIENT_INFORMATION:
+        return not identification.leads
     disagreement = any(
         lead.reason == InvestigationReason.OCCURRENCE_DISAGREEMENT for lead in identification.leads
     )

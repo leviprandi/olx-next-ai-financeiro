@@ -111,3 +111,12 @@ agrupamento na branch `claude/pacote-2c` a partir de `eaa66ac`. Codex audita só
 em leitura e o candidato recebe uma única transferência após a auditoria
 favorável. Pacote 3 bloqueado e E02 suspenso. Detalhes, versões e roteiro:
 [Pacote 2C](14_pacote_2c_correcao_financeira.md).
+
+## Intervenção final — PI-04
+
+A missão ratificada em 15/12/2026 substitui os mandatos de implementação 2C e
+2D. Codex atua na DEV como editor único e Claude é auditor independente do hash
+congelado. A transferência depende de parecer favorável. O [roteiro PI-04](14_pacote_2c_correcao_financeira.md#intervenção-final-pi-04)
+exige snapshot novo, partição 120/80 preservada, gate determinístico nos 120
+casos e amostra integrada antes da avaliação completa. E02 segue suspenso e o
+Pacote 3 depende de autorização expressa após a validação privada.

@@ -23,18 +23,22 @@ local_path() {
 }
 local_path "$base"
 local_path "$previous"
-run="$previous/pacote2c"
+run="$previous/pi04"
 case "$run/" in "$base/"*) fail "A execução deve ficar fora dos originais." ;; esac
 [[ ! -L $run ]] || fail "O diretório de execução deve ser local e direto."
 mkdir -p "$run/relatorios-revisar"
 chmod 700 "$run" "$run/relatorios-revisar"
 reports="$run/relatorios-revisar"
 old_db=${OLX_OLD_DB:-"$previous/financeiro-p2.db"}
-db=${OLX_DB:-"$previous/financeiro-p2c.db"}
+db=${OLX_DB:-"$previous/financeiro-pi04.db"}
 gold=${OLX_GOLD:-"$base/treino/respostas_treino.csv"}
 split=${OLX_SPLIT:-"$run/split"}
-if [[ -z ${OLX_SPLIT:-} && -f $previous/split/concluido.json ]]; then
-  split="$previous/split"
+if [[ -z ${OLX_SPLIT:-} ]]; then
+  if [[ -f $previous/split/concluido.json ]]; then
+    split="$previous/split"
+  elif [[ -f $previous/pacote2b/split/concluido.json ]]; then
+    split="$previous/pacote2b/split"
+  fi
 fi
 labels=${OLX_LABELS:-"$run/rotulos-agrupados.csv"}
 if [[ -z ${OLX_LABELS:-} && -f $previous/rotulos-agrupados.csv ]]; then
@@ -88,7 +92,7 @@ PY
 check_blockage() {
   [[ -n ${OLX_CASES:-} && -f $OLX_CASES ]] || fail "Informe OLX_CASES (casos de desenvolvimento): sem medição não há retomada."
   p2 python -m evaluation.finance_data verificar-medicao --db "$db" --split "$split" \
-    --cases "$OLX_CASES" --report "$reports/bloqueio-generalizado.json" >/dev/null ||
+    --desenvolvimento-completo --cases "$OLX_CASES" --report "$reports/bloqueio-generalizado.json" >/dev/null ||
     fail "Medição ausente, inconclusiva, bloqueante ou não vinculada aos casos, à partição e ao snapshot atuais."
 }
 
@@ -181,9 +185,9 @@ from olx_finance.data.store import INGESTION_VERSION, SCHEMA_VERSION
 from olx_finance.data.retrieval import QUERY_VERSION
 from evaluation.pacote2 import INPUT_REVISION
 
-if (INGESTION_VERSION, SCHEMA_VERSION, QUERY_VERSION, INPUT_REVISION) != ("3", 2, "3.0", "2c"):
-    raise SystemExit("Versões do kit divergentes do Pacote 2C.")
-print(f"sqlite {sqlite3.sqlite_version}; python {sys.version.split()[0]}; versões 2C conferidas")
+if (INGESTION_VERSION, SCHEMA_VERSION, QUERY_VERSION, INPUT_REVISION) != ("4", 3, "4.0", "pi04"):
+    raise SystemExit("Versões do kit divergentes da intervenção PI-04.")
+print(f"sqlite {sqlite3.sqlite_version}; python {sys.version.split()[0]}; versões PI-04 conferidas")
 PY
     p2 pytest -q
     ;;
@@ -217,7 +221,7 @@ PY
         --db "$db" --before "$OLX_OLD_DIAGNOSTIC"
     fi
     save bloqueio-generalizado p2 python -m evaluation.finance_data medir-lacunas \
-      --db "$db" --split "$split" --cases "$OLX_CASES"
+      --db "$db" --split "$split" --desenvolvimento-completo --cases "$OLX_CASES"
     check_blockage
     ;;
   projetar)

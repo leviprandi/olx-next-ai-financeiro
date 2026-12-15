@@ -38,6 +38,11 @@ class SQLiteOrgDirectory:
             ).fetchall()
         return observed[0][0] if len(observed) == 1 else None
 
+    def exact_supplier(self, literal: str) -> str | None:
+        with self.store.read() as db:
+            _, matches = resolve_names(db, literal)
+        return matches[0] if len(matches) == 1 else None
+
     def supplier_matches(self, literal: str, supplier_id: str, *, approximate: bool) -> bool | None:
         with self.store.read() as db:
             exact_names, exact = resolve_names(db, literal)

@@ -1,46 +1,20 @@
-"""Compatibilidade de um auxiliar sem protocolo com os atributos de um pagamento vinculado."""
+"""Hipóteses de vínculo por fatos de uma única ocorrência, com centavos assinados."""
 
-from collections.abc import Iterable
+from itertools import combinations
 
-from olx_finance.contracts.retrieval import PaymentOccurrence, Quality
+from olx_finance.contracts.retrieval import PaymentOccurrence
 
-
-def _present(fact) -> bool:
-    return fact.quality == Quality.PRESENT
-
-
-def linked_attributes(occurrences: Iterable[PaymentOccurrence]) -> dict[str, set]:
-    """Valores confiáveis (presentes) das ocorrências do protocolo, por atributo comparável."""
-    values: dict[str, set] = {"supplier_id": set(), "payment_date": set(), "amount": set()}
-    for item in occurrences:
-        if _present(item.supplier_id):
-            values["supplier_id"].add(item.supplier_id.value)
-        if _present(item.payment_date):
-            values["payment_date"].add(item.payment_date.value)
-        if _present(item.amount_cents):
-            values["amount"].add(abs(item.amount_cents.value))
-    return values
+LINK_FIELDS = ("supplier_id", "payment_date", "amount_cents")
+LINK_PAIRS = tuple(combinations(LINK_FIELDS, 2))
 
 
-def aux_incompatible(aux: PaymentOccurrence, linked: dict[str, set]) -> bool:
-    """Incompatibilidade material demonstrada: atributo presente nos dois lados e sempre distinto.
-
-    Atributo ausente em qualquer lado não prova incompatibilidade nem concordância.
-    """
+def material_link(left: PaymentOccurrence, right: PaymentOccurrence) -> bool:
+    """Duas concordâncias verificadas mantêm possibilidade de via ou conflito."""
+    values = (getattr(left, field).value for field in LINK_FIELDS)
     return (
-        (
-            _present(aux.supplier_id)
-            and bool(linked["supplier_id"])
-            and aux.supplier_id.value not in linked["supplier_id"]
+        sum(
+            value is not None and value == getattr(right, field).value
+            for field, value in zip(LINK_FIELDS, values)
         )
-        or (
-            _present(aux.payment_date)
-            and bool(linked["payment_date"])
-            and aux.payment_date.value not in linked["payment_date"]
-        )
-        or (
-            _present(aux.amount_cents)
-            and bool(linked["amount"])
-            and abs(aux.amount_cents.value) not in linked["amount"]
-        )
+        >= 2
     )

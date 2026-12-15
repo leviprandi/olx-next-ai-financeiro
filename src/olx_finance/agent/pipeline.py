@@ -121,6 +121,9 @@ class AgentPipeline:
             )
         row, decision = self._render(decision, facts, clues, retrieval, audit)
         audit.action, audit.reason = decision.action.value, decision.reason.value
+        audit.evidence["t3_admitidos"] = (
+            audit.evidence.get("residual_ids", ()) if decision.action == Action.SEND else ()
+        )
         audit.seconds += time.perf_counter() - started
         return Processed(row, decision, audit)
 
@@ -173,6 +176,9 @@ class AgentPipeline:
                 selected_occurrence=identification.selected_occurrence_id,
                 effective_center=identification.effective_center.model_dump(mode="json"),
                 gaps=identification.gap_ids,
+                residual_ids=identification.residual_ids,
+                classe_inicial=identification.initial_class,
+                hipoteses_investigaveis=tuple(lead.reason.value for lead in identification.leads),
                 conflicts=identification.conflict_ids,
                 authorizations={key: value.model_dump(mode="json") for key, value in auths.items()},
             )

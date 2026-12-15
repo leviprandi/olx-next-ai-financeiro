@@ -155,10 +155,12 @@ def resolve_date(literal: str, reference_at: datetime) -> DateWindow | None:
 class Money:
     cents: int
     tolerance_cents: int = 0  # Meia unidade da última precisão expressa, se aproximado.
+    signed: bool = False
 
 
 _MONEY = re.compile(
-    r"^(?:r\$\s*)?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?(?:\s*(mil|milhao|milhoes|k))?$"
+    r"^(?:r\$\s*)?(?P<sign>[+-]?)(?P<whole>\d{1,3}(?:\.\d{3})+|\d+)"
+    r"(?:,(?P<fraction>\d+))?(?:\s*(?P<scale>mil|milhao|milhoes|k))?$"
 )
 _QUALIFIER = re.compile(
     r"(?:cerca\s+de|aproximadamente|por\s+volta\s+de|uns|umas|em\s+torno\s+de"
@@ -169,7 +171,7 @@ MAGNITUDE = {"mil": 1_000, "k": 1_000, "milhao": 1_000_000, "milhoes": 1_000_000
 
 def has_magnitude_word(literal: str) -> bool:
     match = _MONEY.fullmatch(fold(literal).strip())
-    return bool(match and match[3])
+    return bool(match and match["scale"])
 
 
 def has_approximation_cue(before: str) -> bool:
@@ -185,26 +187,30 @@ def parse_money(literal: str, *, approximate: bool = False) -> Money | None:
     match = _MONEY.fullmatch(fold(literal).strip())
     if not match:
         return None
-    whole = match[1].replace(".", "")
-    fraction = match[2] or ""
-    scale = MAGNITUDE.get(match[3] or "", 1)
+    whole = match["whole"].replace(".", "")
+    fraction = match["fraction"] or ""
+    scale = MAGNITUDE.get(match["scale"] or "", 1)
+    sign = match["sign"]
     try:
         value = Decimal(f"{whole}.{fraction}" if fraction else whole)
     except InvalidOperation:
         return None
     reais = value * scale
-    cents = int((reais * 100).to_integral_value(rounding=ROUND_HALF_UP))
-    if not (approximate or match[3]):
-        return Money(cents)
+    exact_cents = reais * 100
+    if exact_cents != exact_cents.to_integral_value():
+        return None
+    cents = int(exact_cents) * (-1 if sign == "-" else 1)
+    if not (approximate or match["scale"]):
+        return Money(cents, signed=bool(sign))
     if fraction:
         unit = Decimal(1).scaleb(-len(fraction)) * scale
-    elif match[3]:
+    elif match["scale"]:
         unit = Decimal(scale)
     else:
         stripped = whole.rstrip("0")
         unit = Decimal(1).scaleb(len(whole) - len(stripped)) * scale if stripped else scale
     half = (unit / 2 * 100).to_integral_value(rounding=ROUND_HALF_UP)
-    return Money(cents, int(half))
+    return Money(cents, int(half), bool(sign))
 
 
 def normalize_token(value: str) -> str:

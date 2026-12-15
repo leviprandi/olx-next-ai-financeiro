@@ -35,6 +35,10 @@ class OrgDirectory(Protocol):
         self, literal: str, supplier_id: str, *, approximate: bool
     ) -> bool | None: ...
 
+    def exact_supplier(self, literal: str) -> str | None:
+        """Identificador cadastral inequívoco para a menção literal."""
+        ...
+
     def supplier_name(self, supplier_id: str) -> str | None:
         """Nome do fornecedor para o rascunho de envio; ausente usa o identificador."""
         ...
@@ -62,6 +66,14 @@ class InMemoryDirectory:
 
     def supplier_name(self, supplier_id: str) -> str | None:
         return self.names.get(supplier_id)
+
+    def exact_supplier(self, literal: str) -> str | None:
+        if literal in self.names:
+            return literal
+        matches = [
+            supplier for supplier, known in self.names.items() if name(known) == name(literal)
+        ]
+        return matches[0] if len(matches) == 1 else None
 
     def supplier_matches(self, literal: str, supplier_id: str, *, approximate: bool) -> bool | None:
         known = self.supplier_name(supplier_id)

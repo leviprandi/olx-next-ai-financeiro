@@ -57,7 +57,7 @@ AUTH_HEADER = ("Id_pedido", "Protocolo", "autorizacao")
 
 OFFICIAL_GOLD_HEADER = ("id_pedido", "acao", "protocolo", "arquivo", "motivo")
 EXPECTED_CHANNELS = {"csv": 3000, "slack": 3000, "eml": 2000}
-INPUT_REVISION = "2c"
+INPUT_REVISION = "pi04"
 SNAPSHOT_DIAGNOSTICS = {
     "snapshot financeiro com journal ativo",
     "modo_journal_financeiro_incompativel",

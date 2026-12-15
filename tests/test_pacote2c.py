@@ -100,14 +100,16 @@ def test_indeterminate_gap_is_never_discarded_silently(dataset):  # noqa: F811
 
 
 def test_structural_content_is_not_a_financial_gap(dataset):  # noqa: F811
-    stray = "<lote>\n  nota interna sem valores\n</lote>"
+    stray = (
+        '<lote><Registro protocolo="PAG-2026-000777"><Obs>2026-09-08 99,01</Obs></Registro></lote>'
+    )
     store = rebuilt(dataset, {"comprovantes/xml/nota.xml": stray})
     with store.read() as db:
         rows = db.execute(
             "SELECT reason,relevance FROM occurrences WHERE file_id IN "
             "(SELECT file_id FROM sources WHERE path LIKE '%nota.xml')"
         ).fetchall()
-    assert rows == [("texto_nao_segmentado", "nao_financeiro")]
+    assert rows == [(None, "financeiro")]
     assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND
 
 
@@ -385,7 +387,8 @@ def test_realistic_workbook_with_variable_headers(dataset):  # noqa: F811
     assert first.fields["issued_at"] == "2026-09-09"
     assert str(first.fields["amount"]) == "640.1"
     total = by_position["aba:Setembro/linha:6"]
-    assert total.state == "gap" and total.relevance == "nao_financeiro"
+    assert total.state == "intact" and total.fields["amount"] == "790.1"
+    assert total.fields["name"] == "Total"  # pode ser um fornecedor legítimo nessa coluna
     assert by_position["aba:Setembro/linha:1"].reason == "linha_antes_do_cabecalho"
     # Aba auxiliar sem cabeçalho: linhas sem sinal financeiro.
     assert {r.reason for r in records if r.position.startswith("aba:Resumo")} == {
@@ -417,7 +420,7 @@ def test_workbook_end_to_end_classifies_and_recovers(dataset):  # noqa: F811
                 "(SELECT file_id FROM sources WHERE path LIKE '%setembro.xlsx') GROUP BY 1"
             )
         )
-    assert relevances == {"financeiro": 1, "nao_financeiro": 4}
+    assert relevances == {"financeiro": 1, "lacuna": 3, "auxiliar": 1}
 
 
 def test_competing_headers_preserve_uncertainty(dataset):  # noqa: F811
@@ -580,7 +583,7 @@ def test_schema_and_versions_are_incremented(dataset):  # noqa: F811
     from olx_finance.data.retrieval import QUERY_VERSION
     from olx_finance.data.store import INGESTION_VERSION, SCHEMA_VERSION
 
-    assert (INGESTION_VERSION, SCHEMA_VERSION, QUERY_VERSION) == ("3", 2, "3.0")
+    assert (INGESTION_VERSION, SCHEMA_VERSION, QUERY_VERSION) == ("4", 3, "4.0")
     assert datetime(2026, 1, 1) and TAX and CENTER
 
 
@@ -592,14 +595,14 @@ def test_inventory_reconciles_populations_and_systemic_indicator(dataset):  # no
         {
             "comprovantes/xml/outro.xml": f"<lote><pagamento><protocolo>{P9}</protocolo>"
             "<valor>1</pagamento></lote>",
-            "comprovantes/xml/nota.xml": "<lote>\n nota\n</lote>",
+            "comprovantes/excel/vazio.xlsx": workbook(("Vazio", [])),
         },
     )
     summary = inventory(store)
     assert summary["ocorrencias_fisicas"] == sum(summary["ocorrencias_por_relevancia"].values())
-    assert summary["lacunas_por_relevancia"]["fragmento"] >= 1
+    assert summary["lacunas_por_relevancia"]["lacuna"] >= 1
     assert summary["lacunas_por_relevancia"]["nao_financeiro"] >= 1
-    assert summary["lacunas_delimitadas_com_sinal_de_protocolo"] >= 1
+    assert summary["lacunas_delimitadas_com_protocolo_verificado"] >= 1
     metrics = measure(store, [search(clue(Clue.PROTOCOL, P1)), search(clue(Clue.PROTOCOL, P2))])
     assert metrics["bloqueio_generalizado"] is False
     assert metrics["fracao_pedidos_com_lacuna_relevante"] <= SYSTEMIC_SHARE
@@ -823,7 +826,7 @@ def test_imp07_opaque_gap_is_an_effective_blockage(dataset):  # noqa: F811
     metrics = measure(store, [search(clue(Clue.PROTOCOL, P1)), search(clue(Clue.PROTOCOL, P2))])
     assert metrics["impedimentos_efetivos"] == 2
     assert metrics["bloqueio_generalizado"] is True
-    assert metrics["snapshot"] == store.snapshot() and metrics["consulta"] == "3.0"
+    assert metrics["snapshot"] == store.snapshot() and metrics["consulta"] == "4.0"
 
 
 @pytest.fixture
@@ -999,8 +1002,8 @@ def test_imp02_every_shape_keeps_financial_attributes_investigable(dataset, shap
     store = rebuilt(dataset, {"comprovantes/xml/mov.xml": body})
     with store.read() as db:
         carrying = db.execute(
-            "SELECT o.relevance FROM occurrences o JOIN fragment_hints h USING (occurrence_id) "
-            "WHERE h.kind='protocol' AND h.value=? AND o.file_id IN "
+            "SELECT o.relevance FROM occurrences o "
+            "WHERE json_extract(o.raw,'$.fragmento')=? AND o.file_id IN "
             "(SELECT file_id FROM sources WHERE path LIKE '%mov.xml')",
             (P1,),
         ).fetchall()
@@ -1009,15 +1012,14 @@ def test_imp02_every_shape_keeps_financial_attributes_investigable(dataset, shap
 
 
 @pytest.mark.parametrize("recovered", [False, True])
-def test_imp02_unrelated_element_with_attributes_is_excluded_by_protocol(dataset, recovered):  # noqa: F811
+def test_imp02_layout_desconhecido_nao_comprova_protocolo_alheio(dataset, recovered):  # noqa: F811
     element = f'<m protocolo="{P9}" cnpj="{TAX_OTHER}"/>'
     body = f"<lote>{element}</lote>" if not recovered else f"<lote>{element}<Registro"
     store = rebuilt(dataset, {"comprovantes/xml/mov.xml": body})
     gaps = retrieve(store, clue(Clue.PROTOCOL, P1)).issues
     result = decide(store, clue(Clue.PROTOCOL, P1))
-    if not recovered:
-        assert result.row.acao == Action.SEND and not result.audit.evidence["gaps"]
-    assert gaps is not None
+    assert result.row.acao == Action.ESCALATE and result.audit.evidence["gaps"]
+    assert gaps  # PI-04: o nome fora do caminho contratado não prova outro protocolo.
 
 
 def test_imp02_evidence_stays_with_its_own_element(dataset):  # noqa: F811
@@ -1027,14 +1029,14 @@ def test_imp02_evidence_stays_with_its_own_element(dataset):  # noqa: F811
     store = rebuilt(dataset, {"comprovantes/xml/mov.xml": body})
     with store.read() as db:
         rows = db.execute(
-            "SELECT o.position,group_concat(h.value) FROM occurrences o JOIN fragment_hints h "
-            "USING (occurrence_id) WHERE h.kind='protocol' AND o.file_id IN "
-            "(SELECT file_id FROM sources WHERE path LIKE '%mov.xml') GROUP BY o.position"
+            "SELECT o.position,json_extract(o.raw,'$.fragmento') FROM occurrences o "
+            "WHERE o.position LIKE '%@protocolo' AND o.file_id IN "
+            "(SELECT file_id FROM sources WHERE path LIKE '%mov.xml')"
         ).fetchall()
     assert sorted(value for _, value in rows) == sorted([P1, P9])
 
 
-def test_imp02_structurally_plain_content_is_still_non_financial(dataset):  # noqa: F811
+def test_imp02_texto_plano_em_tags_desconhecidas_permanece_lacuna(dataset):  # noqa: F811
     body = "<lote><cabecalho>Relatório interno</cabecalho><rodape>fim</rodape></lote>"
     store = rebuilt(dataset, {"comprovantes/xml/plano.xml": body})
     with store.read() as db:
@@ -1042,8 +1044,8 @@ def test_imp02_structurally_plain_content_is_still_non_financial(dataset):  # no
             "SELECT DISTINCT relevance FROM occurrences WHERE file_id IN "
             "(SELECT file_id FROM sources WHERE path LIKE '%plano.xml')"
         ).fetchall()
-    assert got == [("nao_financeiro",)]
-    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND
+    assert got == [("lacuna",)]
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE
 
 
 # --- IMP-02 (rodada 3): independência das evidências (metamórfico) ------------------------
@@ -1075,10 +1077,10 @@ def test_imp02_foreign_segment_never_turns_escalation_into_send(dataset, carrier
 
 
 @pytest.mark.parametrize("carrier", sorted(set(CARRIERS) - {"registro_externo_e_interno"}))
-def test_imp02_foreign_and_plain_segments_do_not_block_valid_send(dataset, carrier):  # noqa: F811
+def test_imp02_segmentos_sem_contrato_nao_delimitam_identidade(dataset, carrier):  # noqa: F811
     xml = CARRIERS[carrier].format(a="nota interna", b=FOREIGN)
     store = rebuilt(dataset, {"comprovantes/xml/seg.xml": xml})
-    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE  # XML sem contrato
 
 
 def test_imp02_recovered_multi_record_fragment_is_not_exclusive(dataset):  # noqa: F811
@@ -1161,11 +1163,11 @@ def test_imp02_one_text_node_with_several_possible_records_is_not_excludable(  #
         "atributo_neutro",
     ],
 )
-def test_imp02_incompatible_or_plain_content_keeps_valid_send(dataset, inner, recovered):  # noqa: F811
+def test_imp02_conteudo_desconhecido_permanece_em_aberto(dataset, inner, recovered):  # noqa: F811
     store = rebuilt(dataset, {"comprovantes/xml/c.xml": xml_body(inner, recovered)})
     result = decide(store, clue(Clue.PROTOCOL, P1))
-    assert result.row.acao == Action.SEND and result.row.Protocolo == P1
-    assert not result.audit.evidence["gaps"]
+    assert result.row.acao == Action.ESCALATE
+    assert result.audit.evidence["gaps"]
 
 
 def facts_signature(store):
@@ -1218,7 +1220,7 @@ def test_imp02_reordering_independent_siblings_preserves_escalation(  # noqa: F8
 
 
 @pytest.mark.parametrize("recovered", [False, True])
-def test_imp02_reordering_neutral_siblings_preserves_identification(tmp_path, recovered):
+def test_imp02_reordenar_irmaos_sem_contrato_preserva_resultado(tmp_path, recovered):
     from itertools import permutations
 
     from tests.test_finance_data import dataset as base
@@ -1232,10 +1234,10 @@ def test_imp02_reordering_neutral_siblings_preserves_identification(tmp_path, re
             {"comprovantes/xml/perm.xml": xml_body("".join(order), recovered)},
         )
         result = decide(store, clue(Clue.PROTOCOL, P1))
-        # Sem falsa ambiguidade: candidato único, identificado e enviado.
-        assert result.row.acao == Action.SEND and result.row.Protocolo == P1
+        # A permutação de estruturas sem contrato não muda o impedimento.
+        assert result.row.acao == Action.ESCALATE
         assert len(result.audit.evidence["plausible"]) == 1
-        assert not result.audit.evidence["gaps"]
+        assert result.audit.evidence["gaps"]
         signatures.add(repr(facts_signature(store)))
     assert len(signatures) == 1
 
@@ -1279,7 +1281,7 @@ EQUIVALENT = {
         "<m><![CDATA[08/09/2026]]> 640,10</m>",
     ),
 }
-EXPECTED = {"alheio": Action.SEND, "nota": Action.SEND, "indeterminado": Action.ESCALATE}
+EXPECTED = dict.fromkeys(EQUIVALENT, Action.ESCALATE)
 
 
 @pytest.mark.parametrize("kind", sorted(EQUIVALENT))
@@ -1315,50 +1317,48 @@ NEUTRAL_VALUES = ["1", "versao 2", "20260908", "45913", "640", "relatorio", "1.2
 
 @pytest.mark.parametrize(("text", "century", "expected"), ACCEPTED_DATES)
 def test_round6_every_normalizer_date_is_recognized(text, century, expected):
-    from olx_finance.data import fragments
+    from olx_finance.data.parsers import xml
 
-    assert fragments.extract(text, "date").dated
-    # Oito dígitos sem separador só são data no contexto de um campo de data.
-    assert fragments.extract(text).dated == (not text.isdigit())
-    assert fragments.extract(f"pago em {text} R$ 640,10").strong == (not text.isdigit())
+    record = next(xml(f'<Registro data="{text}"/>'.encode()))
+    assert norm.payment_date(record.fields["date"], century=century) == expected
+    unknown = next(xml(f'<m data="{text}"/>'.encode()))
+    assert unknown.state == "gap" and not unknown.fields
 
 
 @pytest.mark.parametrize("text", [*REJECTED_DATES, "n/d"])
 def test_round6_invalid_explicit_date_is_never_non_financial(text):
-    from olx_finance.data import fragments
+    from olx_finance.data.parsers import xml
 
-    hints = fragments.extract(text, "date")
-    assert hints.dated and not hints.protocols and not hints.tax_ids
-    assert fragments.classify("elemento_desconhecido", True, text, hints) != "nao_financeiro"
+    unknown = next(xml(f'<m data="{text}"/>'.encode()))
+    assert unknown.state == "gap" and unknown.relevance is None and not unknown.fields
 
 
 @pytest.mark.parametrize("text", AMOUNT_FORMS)
 def test_round6_every_normalizer_amount_is_recognized(text):
-    from olx_finance.data import fragments
+    from olx_finance.data.parsers import xml
 
-    norm.amount(text)  # o próprio normalizador aceita
-    assert fragments.extract(text).valued and fragments.extract(text, "amount").valued
+    known = next(xml(f'<Registro vlr="{text}"/>'.encode()))
+    assert norm.amount(known.fields["amount"]) == norm.amount(text)
+    assert "protocol" not in known.fields or known.fields["protocol"] is None
 
 
 @pytest.mark.parametrize("text", ["640,105", "1,234.56", "abc"])
 def test_round6_amounts_rejected_by_normalizer_need_explicit_context(text):
-    from olx_finance.data import fragments
+    from olx_finance.data.parsers import xml
 
+    known = next(xml(f'<Registro vlr="{text}"/>'.encode()))
     with pytest.raises(ValueError):
-        norm.amount(text)
-    assert not fragments.extract(text).valued
-    hints = fragments.extract(text, "amount")
-    assert hints.valued
-    assert fragments.classify("elemento_desconhecido", True, text, hints) != "nao_financeiro"
+        norm.amount(known.fields["amount"])
+    unknown = next(xml(f'<m valor="{text}"/>'.encode()))
+    assert unknown.state == "gap" and not unknown.fields
 
 
 @pytest.mark.parametrize("text", NEUTRAL_VALUES)
 def test_round6_neutral_values_without_context_are_not_evidence(text):
-    from olx_finance.data import fragments
+    from olx_finance.data.parsers import xml
 
-    hints = fragments.extract(text)
-    assert not (hints.dated or hints.valued or hints.explicit or hints.strong)
-    assert fragments.classify("elemento_desconhecido", True, text, hints) == "nao_financeiro"
+    unknown = next(xml(f"<m>{text}</m>".encode()))
+    assert unknown.state == "gap" and unknown.relevance is None and not unknown.fields
 
 
 @pytest.mark.parametrize(
@@ -1372,13 +1372,12 @@ def test_round6_neutral_values_without_context_are_not_evidence(text):
         ("PAG-2026-0007770 01/01/2026", True),
     ],
 )
-def test_round6_multiplicity_uses_the_same_recognition(text, single):
-    from olx_finance.data import fragments
+def test_round6_multiplicidade_lexical_nao_estabelece_fronteira(text, single):
+    from olx_finance.data.parsers import xml
 
-    assert fragments.single_record_text(text) is single
-    # Um protocolo inválido (dígito extra) não é sinal e não pode excluir o trecho.
-    if "0007770" in text:
-        assert not fragments.extract(text).protocols
+    item = next(xml(f"<m>{text}</m>".encode()))
+    assert item.fragment == text and not item.fields
+    assert not item.bounded  # simples ou múltiplo pela antiga heurística lexical
 
 
 CODEX_R6 = [
@@ -1431,8 +1430,8 @@ def test_round6_explicit_invalid_or_indeterminate_field_escalates(dataset, inner
     ],
     ids=["metadados_neutros", "protocolo_alheio", "registro_alheio_textual"],
 )
-def test_round6_neutral_or_foreign_values_keep_valid_send(dataset, inner, recovered):  # noqa: F811
+def test_round6_aparencia_neutra_ou_alheia_nao_prova_irrelevancia(dataset, inner, recovered):  # noqa: F811
     store = rebuilt(dataset, {"comprovantes/xml/c.xml": xml_body(inner, recovered)})
     result = decide(store, clue(Clue.PROTOCOL, P1))
-    assert result.row.acao == Action.SEND and result.row.Protocolo == P1
-    assert not result.audit.evidence["gaps"]
+    assert result.row.acao == Action.ESCALATE
+    assert result.audit.evidence["gaps"]

@@ -152,7 +152,7 @@ class BoundFinancialTools:
             ctx,
             "investigacao_fornecedor",
             started,
-            criteria=(Criterion("supplier_name", (name_key,)),),
+            criteria=(Criterion("supplier_name", (name_key,), exact),),
         )
         return InternalToolResult(suppliers=suppliers, coverage=(coverage,))
 
@@ -180,7 +180,7 @@ class BoundFinancialTools:
         with self.retrieval.store.read() as db:
             self._snapshot(db)
             ids = candidate_ids(db, criteria) | partial_candidates(db, criteria)
-            gap_ids, auxiliary, source_issues = relevant_gaps(db, criteria)
+            gap_ids, auxiliary, source_issues = relevant_gaps(db, criteria, ids)
             candidates, issues = hydrate(db, ids | auxiliary, gap_ids)
         issues = (*issues, *source_issues)
         for candidate in candidates:

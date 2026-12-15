@@ -9,7 +9,6 @@ from io import StringIO
 
 from lxml import etree
 
-from .fragments import single_record_text
 from .normalize import CENTURY_2000, Unreadable, name
 
 FIELDS = ("protocol", "date", "amount", "name", "tax_id", "center", "method", "destination", "copy")
@@ -37,12 +36,8 @@ class Record:
     fragment: str | None = None
     relevance: str | None = None
     century: int | None = None
-    # Falso quando o trecho abrange mais de um segmento possível (limites não demonstrados):
-    # nenhum sinal dele pode excluí-lo do escopo de um pedido.
-    exclusive: bool = True
-    # Campo nomeado do valor atômico (protocol, tax_id, date, amount): só contexto de
-    # reconhecimento do próprio valor, nunca associação com outros campos.
-    context: str | None = None
+    # True somente quando o parser demonstra uma fronteira física independente.
+    bounded: bool = False
 
 
 MAX_FRAGMENT = 8000
@@ -56,8 +51,8 @@ def gap(
     truncated: bool = False,
     fragment: str | None = None,
     relevance: str | None = None,
-    exclusive: bool = True,
-    context: str | None = None,
+    bounded: bool = False,
+    fields: dict[str, str | None] | None = None,
 ) -> Record:
     """Lacuna com o trecho original, quando delimitado, para classificar sua relevância."""
     if fragment is not None and len(fragment) > MAX_FRAGMENT:
@@ -69,8 +64,8 @@ def gap(
         reason=reason,
         fragment=fragment,
         relevance=relevance,
-        exclusive=exclusive,
-        context=context,
+        bounded=bounded and not truncated,
+        fields=fields or {},
     )
 
 
@@ -190,6 +185,7 @@ def txt(data: bytes, *, encoding: str | None = None) -> Iterator[Record]:
     if ";" in first:
         rows = delimited_rows(text, ";")
         columns = None
+        unassigned = ()
         for position, cells in rows:
             layout = f"txt_semicolon:{encoding}"
             if cells is None:
@@ -212,13 +208,22 @@ def txt(data: bytes, *, encoding: str | None = None) -> Iterator[Record]:
                             fragment=";".join(cells),
                         )
                         return
-                elif len(cells) == len(columns):
-                    yield Record(
-                        position,
-                        layout,
-                        {k: v for k, v in zip(columns, cells) if k},
-                        century=century,
+                    unassigned = tuple(
+                        key
+                        for key in ("protocol", "tax_id", "date", "amount", "center", "copy")
+                        if key not in columns and any(column is None for column in columns)
                     )
+                elif len(cells) == len(columns):
+                    values = {k: v for k, v in zip(columns, cells) if k}
+                    values.update(
+                        {
+                            f"coluna:{i}": value
+                            for i, (key, value) in enumerate(zip(columns, cells), 1)
+                            if key is None
+                        }
+                    )
+                    values.update({key: Unreadable("coluna sem alias") for key in unassigned})
+                    yield Record(position, layout, values, century=century)
                 else:
                     yield gap(position, layout, "colunas_deslocadas", fragment=";".join(cells))
     elif "|" in first:
@@ -325,20 +330,30 @@ V2_ATTRIBUTES = {
     "copy": "via",
     "issued_at": "emitido",
 }
-# Nomes documentados (layouts XML e aliases de cabeçalho) dos campos que são sinais.
-SIGNAL_FIELDS = ("protocol", "tax_id", "date", "amount")
-XML_NAMES = {tag: key for key, tag in (*V1_FIELDS.items(), *V2_ATTRIBUTES.items())} | {
-    "cnpj": "tax_id"
-}
 
 
-def field_context(label: str | None) -> str | None:
-    """Campo de sinal nomeado por um atributo ou elemento desconhecido, se houver."""
-    if not label:
-        return None
-    label = label.rpartition("}")[2].rpartition(":")[2]
-    key = XML_NAMES.get(label) or HEADINGS.get(name(label))
-    return key if key in SIGNAL_FIELDS else None
+def preserve_xml_extensions(node, result, known_children, known_attributes):
+    extensions = {
+        f"xml_atributo:{key}": value
+        for key, value in node.attrib.items()
+        if key not in known_attributes
+    }
+    extensions.update(
+        {
+            f"xml_filho:{position}": etree.tostring(child, encoding="unicode", with_tail=False)
+            for position, child in enumerate(node, 1)
+            if isinstance(child.tag, str) and child.tag not in known_children
+        }
+    )
+    for number, text in _text_runs(node):
+        if text.strip():
+            extensions[f"xml_texto:{number}"] = text
+    if extensions:
+        result.update(extensions)
+        for key in ("protocol", "date", "amount", "tax_id", "center", "copy"):
+            if result.get(key) is None:
+                result[key] = Unreadable("estrutura XML não mapeada")
+    return bool(extensions)
 
 
 def xml_record(node, position: str, state: str) -> Record:
@@ -366,8 +381,19 @@ def xml_record(node, position: str, state: str) -> Record:
                 result["copy_original"] = xml_original(node, "segundaVia")
             else:
                 result["copy"] = Unreadable(raw)
+        extended = preserve_xml_extensions(
+            node,
+            result,
+            {*V1_FIELDS.values(), "favorecido", "contaDestino", "codigoBarras", "segundaVia"},
+            (),
+        )
         return Record(
-            position, "xml_v1", result, state, implicit_copy=copy is None, century=CENTURY_2000
+            position,
+            "xml_v1",
+            result,
+            state,
+            implicit_copy=copy is None and not extended,
+            century=CENTURY_2000,
         )
 
     result = {key: node.get(attr) for key, attr in V2_ATTRIBUTES.items()}
@@ -391,12 +417,15 @@ def xml_record(node, position: str, state: str) -> Record:
                 result[key] = attribute if attribute is not None else child
         if result["name"] is None and not len(fav):
             result["name"] = fav.text
+    extended = preserve_xml_extensions(
+        node, result, {"Fav", "CC", "Obs", "Conta", "CodBarras"}, V2_ATTRIBUTES.values()
+    )
     return Record(
         position,
         "xml_v2",
         result,
         state,
-        implicit_copy="via" not in node.attrib,
+        implicit_copy="via" not in node.attrib and not extended,
         century=CENTURY_2000,
     )
 
@@ -435,28 +464,15 @@ def _record_like(node) -> bool:
     return isinstance(node.tag, str) and etree.QName(node).localname in XML_RECORDS
 
 
-def _atom(position: str, reason: str, value: str, label: str | None) -> Record:
-    """Um valor atômico de estrutura desconhecida: um atributo ou um texto contínuo.
-
-    Nenhum layout documentado associa valores distintos de um elemento desconhecido, então
-    cada um é uma evidência própria. Dentro de um valor, os limites entre registros não são
-    demonstráveis: o valor só é excluível se couber num único registro.
-    """
-    context = field_context(label)
-    return gap(
-        position,
-        "xml",
-        reason,
-        fragment=value,
-        exclusive=single_record_text(value, context),
-        context=context,
-    )
+def _atom(position: str, reason: str, value: str) -> Record:
+    """Conteúdo XML fora dos caminhos contratados, conservado para revisão."""
+    return gap(position, "xml", reason, fragment=value)
 
 
 def _attribute_atoms(attributes, position: str):
     for key, value in attributes.items():
         if value.strip():
-            yield _atom(f"{position}@{key}", "elemento_desconhecido", value, key)
+            yield _atom(f"{position}@{key}", "elemento_desconhecido", value)
 
 
 def _relative(ancestor, node) -> str:
@@ -553,7 +569,7 @@ def segments(node, path):
     yield from _attribute_atoms(node.attrib, path)
     for number, text in _text_runs(node):
         if text.strip():
-            yield _atom(f"{path}:texto:{number}", "texto_nao_segmentado", text, node.tag)
+            yield _atom(f"{path}:texto:{number}", "texto_nao_segmentado", text)
     for number, child in enumerate(node, 1):
         yield from segments(child, f"{path}/{number}")
 
@@ -585,7 +601,7 @@ def recover_xml(data: bytes) -> Iterator[Record]:
             yield gap("arquivo", "xml", "codificacao_desconhecida")
             return
         text = data.decode(encoding)
-    if re.search(r"<!\s*(?:DOCTYPE|ENTITY)|\bxmlns\s*=", text, re.I):
+    if re.search(r"<!\s*(?:DOCTYPE|ENTITY)|\bxmlns(?:[:\w.-]+)?\s*=", text, re.I):
         yield gap("arquivo", "xml", "contexto_xml_nao_recuperavel")
         return
 
@@ -595,7 +611,6 @@ def recover_xml(data: bytes) -> Iterator[Record]:
     poisoned = False
     seen = False
     run, run_start = [], None  # texto contínuo fora de registro, como em ``_text_runs``
-    open_tags = []  # elementos desconhecidos abertos: o último nomeia o texto contínuo
     while pos < len(text):
         token = TOKENS.match(text, pos)
         if token is None:
@@ -628,18 +643,21 @@ def recover_xml(data: bytes) -> Iterator[Record]:
                     f"caracteres:{run_start}-{offset}",
                     "texto_nao_segmentado",
                     "".join(run),
-                    open_tags[-1] if open_tags else None,
                 )
             run, run_start = [], None
-            if closing and open_tags and open_tags[-1] == key:
-                open_tags.pop()
-            elif not closing and not empty and key not in XML_RECORDS:
-                open_tags.append(key)
             attributes = None if closing else _tag_attributes(literal, key)
             if key in XML_RECORDS and not closing:
                 start = offset
                 poisoned = nested = False
                 stack = [] if empty else [key]
+                outer = key
+                recovered_fields = (
+                    {name: attributes.get(attr) for name, attr in V2_ATTRIBUTES.items()}
+                    if key == "Registro" and attributes is not None
+                    else {}
+                )
+                protocol_count = 0
+                protocol_start = None
             elif key in XML_RECORDS or ":" in key or (not closing and attributes is None):
                 yield gap(
                     f"caracteres:{offset}-{pos}", "xml", "elemento_nao_segmentado", fragment=literal
@@ -647,11 +665,24 @@ def recover_xml(data: bytes) -> Iterator[Record]:
             elif attributes:
                 yield from _attribute_atoms(attributes, f"caracteres:{offset}-{pos}")
         elif not closing:
-            nested |= key in XML_RECORDS
-            poisoned |= key in XML_RECORDS
+            local = key.rsplit(":", 1)[-1]
+            if local == "protocolo" and outer == "pagamento":
+                protocol_count += 1
+                if key == local and len(stack) == 1 and not empty and not poisoned:
+                    protocol_start = offset
+            nested |= local in XML_RECORDS
+            poisoned |= local in XML_RECORDS
             if not empty:
                 stack.append(key)
         elif stack[-1] == key:
+            if key == "protocolo" and len(stack) == 2 and protocol_start is not None:
+                try:
+                    recovered_fields["protocol"] = leaf(
+                        strict_xml(text[protocol_start:pos].encode("utf-8"))
+                    )
+                except etree.XMLSyntaxError:
+                    pass
+                protocol_start = None
             stack.pop()
         elif key == stack[0]:
             # Fechamento original do registro existe, mas o conteúdo não é bem formado.
@@ -673,7 +704,8 @@ def recover_xml(data: bytes) -> Iterator[Record]:
                     "xml",
                     "registro_malformado",
                     fragment=text[start:pos],
-                    exclusive=not nested,
+                    bounded=not nested,
+                    fields=recovered_fields if not nested and protocol_count <= 1 else None,
                 )
                 seen = True
             else:
@@ -685,7 +717,6 @@ def recover_xml(data: bytes) -> Iterator[Record]:
             f"caracteres:{run_start}-fim",
             "texto_nao_segmentado",
             "".join(run),
-            open_tags[-1] if open_tags else None,
         )
     if start is not None:
         yield gap(

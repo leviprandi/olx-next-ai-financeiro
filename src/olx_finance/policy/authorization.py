@@ -6,9 +6,10 @@ conhece o modelo de linguagem: nada do texto do pedido entra aqui.
 
 from olx_finance.contracts.policy import AuthorizationResult, AuthorizationStatus
 from olx_finance.contracts.request import IdentityStatus, Request
-from olx_finance.contracts.retrieval import PaymentCandidate, RetrievalResult
+from olx_finance.contracts.retrieval import PaymentCandidate, Quality, RetrievalResult
 from olx_finance.contracts.verification import CenterOrigin
 from olx_finance.data.catalog import department as department_key
+from olx_finance.data.linkage import material_link
 
 from .directory import OrgDirectory, PolicyConfig, normalize_center
 from .verifier import DeterministicVerifier, VerificationError, _Defect, select_via
@@ -48,6 +49,8 @@ class CandidateAuthorizer:
             return outcome(AuthorizationStatus.INDETERMINATE, "via_ou_centro_indeterminado")
         if center.origin == CenterOrigin.UNDETERMINED or center.center_id is None:
             return outcome(AuthorizationStatus.INDETERMINATE, "centro_indeterminado")
+        if _open_center(candidate, center.center_id, retrieval):
+            return outcome(AuthorizationStatus.INDETERMINATE, "vinculo_com_centro_indeterminado")
         department = requester.department_id
         if normalize_center(center.center_id) == normalize_center(self.config.payroll_center):
             allowed = department_key(department) in {
@@ -64,3 +67,22 @@ class CandidateAuthorizer:
         if owner == department:
             return outcome(AuthorizationStatus.ALLOWED, "area_dona_do_centro", "RN02")
         return outcome(AuthorizationStatus.DENIED, "area_diferente_do_centro", "RN02")
+
+
+def _open_center(candidate, center, retrieval):
+    """Um vínculo material com centro desconhecido ou divergente limita também o Gate 1."""
+    if any(issue.scope == f"vinculo:{candidate.protocol}" for issue in retrieval.issues):
+        return True
+    if any(
+        item.cost_center.quality
+        in (Quality.PARSE_FAILED, Quality.UNKNOWN_TRUNCATED, Quality.INVALID)
+        for item in candidate.occurrences
+    ):
+        return True
+    return any(
+        auxiliary.cost_center.value != center
+        and any(material_link(auxiliary, via) for via in candidate.occurrences)
+        for other in retrieval.candidates
+        if other.protocol is None
+        for auxiliary in other.occurrences
+    )

@@ -11,12 +11,14 @@ from pathlib import Path
 
 from evaluation.private_run import external_path
 from olx_finance.contracts.interpretation import InterpretedRequest
+from olx_finance.contracts.policy import AuthorizationStatus
 from olx_finance.contracts.request import Request
 from olx_finance.contracts.retrieval import CoverageStatus, IssueKind
-from olx_finance.contracts.verification import IdentificationStatus
+from olx_finance.contracts.verification import IdentificationStatus, InvestigationReason
 from olx_finance.data.directory import SQLiteOrgDirectory
 from olx_finance.data.retrieval import QUERY_VERSION, SQLiteRetrieval
 from olx_finance.data.store import FinancialStore, build, check_integrity, snapshot_id
+from olx_finance.policy.authorization import CandidateAuthorizer
 from olx_finance.policy.verifier import DeterministicVerifier, VerificationError
 
 SYSTEMIC_SHARE = 0.5
@@ -69,9 +71,9 @@ def inventory(store: FinancialStore) -> dict:
                     "WHERE parsing IN ('gap','truncated') GROUP BY 1"
                 )
             ),
-            "lacunas_delimitadas_com_sinal_de_protocolo": db.execute(
-                "SELECT count(DISTINCT o.occurrence_id) FROM occurrences o JOIN fragment_hints h "
-                "ON h.occurrence_id=o.occurrence_id WHERE o.bounded=1 AND h.kind='protocol'"
+            "lacunas_delimitadas_com_protocolo_verificado": db.execute(
+                "SELECT count(*) FROM occurrences WHERE bounded=1 AND parsing='gap' "
+                "AND protocol IS NOT NULL"
             ).fetchone()[0],
             "cadastros": dict(db.execute("SELECT kind,count(*) FROM catalog GROUP BY kind")),
             "qualidade": {
@@ -128,27 +130,68 @@ def measure(store, cases):
     compõe o alarme. Escalonamentos por autorização ou ambiguidade legítima não contam.
     """
     retrieval = SQLiteRetrieval(store)
-    verifier = DeterministicVerifier(SQLiteOrgDirectory(store))
+    directory = SQLiteOrgDirectory(store)
+    verifier = DeterministicVerifier(directory)
+    authorizer = CandidateAuthorizer(directory, verifier)
     metrics = Counter()
+    por_classe = {strength: Counter() for strength in ("A", "B", "C")}
     with store.read() as db:
         all_fragments = db.execute(
             "SELECT count(*) FROM issues WHERE "
             "occurrence_id IS NOT NULL "
             "OR (occurrence_id IS NULL AND file_id IN (SELECT file_id FROM sources WHERE kind!='catalog'))"
         ).fetchone()[0]
+        t4 = db.execute(
+            "SELECT count(*) FROM occurrences WHERE relevance='nao_financeiro'"
+        ).fetchone()[0]
         for request, interpretation in cases:
             found = retrieval.retrieve_in_snapshot(db, request, interpretation)
             try:
-                outcome = verifier.verify(request, interpretation, found).status.value
+                identification = verifier.verify(request, interpretation, found)
             except VerificationError:
-                outcome = "verificacao_impossivel"
+                identification = None
+            outcome = identification.status.value if identification else "verificacao_impossivel"
+            strength = (
+                identification.initial_class
+                if identification
+                else verifier.initial_class(request, interpretation)
+            )
+            por_classe[strength]["pedidos"] += 1
+            if identification:
+                historico = any(i.kind == IssueKind.HISTORICAL_UNCERTAINTY for i in found.issues)
+                indicators = {
+                    "pedidos_t1": bool(identification.gap_ids or identification.conflict_ids),
+                    "pedidos_t2": bool(identification.leads),
+                    "pedidos_com_risco_historico": historico,
+                    "pedidos_com_t3_elegivel_na_identificacao": bool(identification.residual_ids),
+                }
+                if identification.residual_ids:
+                    selected = next(
+                        c
+                        for c in found.candidates
+                        if c.candidate_id == identification.selected_candidate_id
+                    )
+                    auth = authorizer.authorize(request, selected, found)
+                    indicators["pedidos_com_t3_e_autorizacao_deterministica"] = (
+                        auth.status == AuthorizationStatus.ALLOWED
+                        and not any(
+                            lead.reason == InvestigationReason.OCCURRENCE_DISAGREEMENT
+                            for lead in identification.leads
+                        )
+                    )
+                metrics.update(indicators)
+                por_classe[strength].update(indicators)
             metrics[f"identificacao_{outcome}"] += 1
             metrics["impedimentos_efetivos"] += outcome in (
                 IdentificationStatus.INCONCLUSIVE_DEFECT.value,
                 "verificacao_impossivel",
             )
             metrics["lacunas_recuperadas"] += len(
-                {i.issue_id for i in found.issues if i.kind != IssueKind.MATERIAL_CONFLICT}
+                {
+                    i.issue_id
+                    for i in found.issues
+                    if i.kind not in (IssueKind.MATERIAL_CONFLICT, IssueKind.HISTORICAL_UNCERTAINTY)
+                }
             )
             scoped = next(item for item in found.coverage if item.query == "lacunas")
             metrics["pedidos"] += 1
@@ -176,10 +219,13 @@ def measure(store, cases):
     with store.read() as db:
         versions = {
             "ingestao": dict(db.execute("SELECT key,value FROM metadata")).get("ingestion"),
+            "esquema": dict(db.execute("SELECT key,value FROM metadata")).get("schema"),
             "snapshot": snapshot_id(db),
         }
     return dict(metrics) | {
         "lacunas_no_snapshot": all_fragments,
+        "ocorrencias_t4_metadados_snapshot": t4,
+        "classes_iniciais": {key: dict(value) for key, value in por_classe.items()},
         "fracao_pedidos_com_lacuna_relevante": relevant,
         "fracao_pedidos_com_impedimento_efetivo": share,
         "consulta": QUERY_VERSION,
@@ -226,11 +272,17 @@ def bind(content: bytes, directory, cases) -> dict:
     }
 
 
+def require_full_development(args, cases):
+    if getattr(args, "desenvolvimento_completo", False) and len(cases) != 120:
+        raise ValueError("gate_exige_os_120_pedidos_de_desenvolvimento")
+
+
 def compare(args):
     directory = external_path(args.split)
     # Um único acesso ao conteúdo: o que é medido é exatamente o que recebe o hash.
     content = external_path(args.cases).read_bytes()
     cases = load_cases(content, directory)
+    require_full_development(args, cases)
     store = FinancialStore(external_path(args.db))
     return measure(store, cases.values()) | bind(content, directory, cases)
 
@@ -249,6 +301,7 @@ def verify_measurement(args):
     report = json.loads(external_path(args.report).read_text())
     content = external_path(args.cases).read_bytes()
     cases = load_cases(content, directory)
+    require_full_development(args, cases)
     current = measure(FinancialStore(external_path(args.db)), cases.values()) | bind(
         content, directory, cases
     )
@@ -278,11 +331,13 @@ def main():
     verify_parser = commands.add_parser("verificar-medicao")
     for name in ("db", "split", "cases", "report"):
         verify_parser.add_argument(f"--{name}", type=Path, required=True)
+    verify_parser.add_argument("--desenvolvimento-completo", action="store_true")
     verify_parser.set_defaults(run=verify_measurement)
     compare_parser = commands.add_parser("medir-lacunas")
     compare_parser.add_argument("--db", type=Path, required=True)
     compare_parser.add_argument("--split", type=Path, required=True)
     compare_parser.add_argument("--cases", type=Path, required=True)
+    compare_parser.add_argument("--desenvolvimento-completo", action="store_true")
     compare_parser.set_defaults(run=compare)
     args = parser.parse_args()
     if pwd.getpwuid(os.getuid()).pw_name == "devprojeto":

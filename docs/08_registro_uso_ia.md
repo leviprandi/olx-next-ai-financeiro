@@ -129,3 +129,13 @@ o agrupamento. Os testes sintéticos novos e a verificação local foram
 executados por Claude Code. A auditoria independente é do Codex, em leitura. A
 execução privada continua a cargo do candidato, que revisa as autorizações
 manualmente. Nenhum dado oficial foi acessado.
+
+## 15/12/2026 — Intervenção final PI-04
+
+Codex implementou e verificou na DEV a delimitação da identidade observável,
+com testes sintéticos de escopo, vínculo, qualidade, autorização e investigação.
+O candidato ratificou as condições de T3 e compartilhou resultados privados
+agregados para contextualizar o gate. Claude Code Opus Alto tem atribuição
+exclusiva de auditoria independente do commit congelado. O parecer e o hash
+integram o fechamento da intervenção. A execução com dados reais segue
+restrita ao candidato na conta pessoal.

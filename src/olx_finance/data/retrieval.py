@@ -26,12 +26,12 @@ from olx_finance.contracts.retrieval import (
     RetrievalResult,
 )
 
-from . import fragments
 from . import normalize as norm
+from .linkage import LINK_PAIRS
 from .query import COLUMNS, Range, normalize_clue
 from .store import FinancialStore, decode_occurrence, opaque, packed, snapshot_id
 
-QUERY_VERSION = "3.0"
+QUERY_VERSION = "4.0"
 OCCURRENCE_COLUMNS = "occurrence_id,file_id,position,state,facts"
 # Parâmetro experimental de geração de hipóteses, com validação privada pendente.
 FUZZY_CUTOFF = 80
@@ -179,129 +179,94 @@ def candidate_ids(db, criteria):
     }
 
 
-_FRAGMENTS: dict[str, tuple] = {}
-
-
-def fragment_rows(db):
-    """Trechos em lacuna do snapshot, carregados uma vez; o snapshot é imutável."""
-    key = snapshot_id(db)
-    if key not in _FRAGMENTS:
-        hints = defaultdict(lambda: defaultdict(set))
-        for ident, kind, value in db.execute("SELECT occurrence_id,kind,value FROM fragment_hints"):
-            hints[ident][kind].add(value)
-        rows = tuple(
-            (
-                ident,
-                bool(bounded),
-                frozenset(hints[ident]["protocol"]),
-                frozenset(hints[ident]["loose"]),
-                frozenset(hints[ident]["tax_id"]),
-            )
-            for ident, bounded in db.execute(
-                "SELECT occurrence_id,bounded FROM occurrences "
-                "WHERE parsing IN ('gap','truncated') AND relevance!='nao_financeiro' "
-                "ORDER BY occurrence_id"
-            )
-        )
-        _FRAGMENTS.clear()
-        _FRAGMENTS[key] = rows
-    return _FRAGMENTS[key]
-
-
-def linked_context(db, protocols):
-    """Atributos confiáveis das ocorrências vinculadas aos protocolos explícitos do pedido."""
-    suppliers, dates, amounts = set(), set(), set()
-    for supplier, day, cents in db.execute(
-        "SELECT supplier_id,payment_date,amount_cents FROM occurrences "
-        "WHERE protocol IN (SELECT value FROM json_each(?))",
-        (packed(sorted(protocols)),),
-    ):
-        if supplier is not None:
-            suppliers.add(supplier)
-        if day is not None:
-            dates.add(day)
-        if cents is not None:
-            amounts.add(abs(cents))
-    return suppliers, dates, amounts
-
-
-def relevant_gaps(db, criteria):
-    """Lacunas que podem ocultar pagamento, via ou conflito material para este pedido.
-
-    Registros com protocolo verificado seguem a comparação por campo. Auxiliares sem
-    protocolo são confrontados com os atributos confiáveis das ocorrências vinculadas ao
-    protocolo explícito e com os demais indícios. Trechos em lacuna só saem do escopo quando
-    a incompatibilidade de um trecho delimitado é demonstrada (protocolo ou CNPJ); trechos
-    truncados, sem sinal comparável ou compatíveis permanecem. Conteúdo comprovadamente não
-    financeiro não participa.
-    """
+def relevant_gaps(db, criteria, target_ids=()):
+    """Cobertura por solicitação e por possível vínculo a ocorrências conhecidas."""
     protocol = next((item for item in criteria if item.column == "protocol"), None)
     others = tuple(item for item in criteria if item is not protocol)
-    protocols = frozenset(value for value in (protocol.values if protocol else ()) if value)
-    protocols = frozenset(v for v in protocols if isinstance(v, str))
-    defective = (
-        "occurrence_id IN (SELECT occurrence_id FROM occurrences WHERE reason IS NOT NULL "
-        "UNION SELECT occurrence_id FROM issues WHERE occurrence_id IS NOT NULL)"
-    )
-    rows = []
-    if protocol:
-        match, protocol_params = protocol.sql()
-        rows += db.execute(
-            f"SELECT occurrence_id,candidate_id FROM occurrences WHERE protocol IS NOT NULL "
-            f"AND {defective} AND {match}",
-            protocol_params,
-        ).fetchall()
-        where, params = clause(others, unknown=True)
-        suppliers, dates, amounts = linked_context(db, protocols)
-        link, link_params = [], []
-        for column, known in (
-            ("supplier_id", suppliers),
-            ("payment_date", dates),
-            ("abs(amount_cents)", amounts),
-        ):
-            if known:
-                link.append(f"({column} IS NULL OR {column} IN (SELECT value FROM json_each(?)))")
-                link_params.append(packed(sorted(known)))
-        where = " AND ".join([where, *link])
-        params = [*params, *link_params]
-    else:
-        where, params = clause(criteria, unknown=True)
-        rows += db.execute(
-            f"SELECT occurrence_id,candidate_id FROM occurrences WHERE protocol IS NOT NULL "
-            f"AND {defective} AND {where}",
-            params,
-        ).fetchall()
-    rows += db.execute(
-        "SELECT occurrence_id,candidate_id FROM occurrences WHERE protocol IS NULL "
-        f"AND candidate_id IS NOT NULL AND {defective} AND {where}",
-        params,
+    where, params = clause(others, unknown=True)
+    known, known_params = protocol.sql() if protocol else (where, params)
+    rows = db.execute(
+        f"SELECT occurrence_id,candidate_id FROM occurrences WHERE protocol IS NOT NULL "
+        f"AND occurrence_id IN (SELECT occurrence_id FROM issues) AND {known}",
+        known_params,
     ).fetchall()
-    tax_ids = frozenset(
-        value
-        for item in criteria
-        if item.column in ("supplier_id", "supplier_name")
-        for value in (*item.equivalent_ids, *(v for v in item.values if isinstance(v, str)))
-        if value.isdigit() and len(value) == 14
-    )
-    if protocol and suppliers and not tax_ids:
-        tax_ids = frozenset(suppliers)
-    fragments_ = [
-        ident
-        for ident, bounded, protos, loose, taxes in fragment_rows(db)
-        if not fragments.incompatible(
-            protos, loose, taxes, bounded=bounded, protocols=protocols, tax_ids=tax_ids
+    direct, direct_params = zip(*(item.sql() for item in others)) if others else ((), ())
+    # Um valor ausente mantém abertura, mas nenhuma correspondência positiva
+    # sustenta concorrência por si só. A consulta de vínculo é independente.
+    matching = " OR ".join(direct) or "0"
+    rows += db.execute(
+        f"""SELECT occurrence_id,candidate_id FROM occurrences
+        WHERE protocol IS NULL AND candidate_id IS NOT NULL AND {where} AND ({matching})""",
+        (*params, *(value for group in direct_params for value in group)),
+    ).fetchall()
+    match_targets = packed(sorted(target_ids))
+    if target_ids:
+        pairs = " UNION ".join(
+            f"""SELECT a.occurrence_id,a.candidate_id FROM targets p
+            JOIN occurrences a ON a.{first}=p.{first} AND a.{second}=p.{second}
+            WHERE a.protocol IS NULL AND a.candidate_id IS NOT NULL"""
+            for first, second in LINK_PAIRS
         )
-    ]
+        rows += db.execute(
+            f"""WITH targets AS MATERIALIZED (
+                SELECT supplier_id,payment_date,amount_cents FROM occurrences
+                WHERE protocol IS NOT NULL AND candidate_id IN (SELECT value FROM json_each(?))
+            ) {pairs}""",
+            (match_targets,),
+        ).fetchall()
+    # Rastro parcial só acrescenta hipóteses. O protocolo do pedido é comparado
+    # também quando não há candidato íntegro para ele no snapshot.
+    traces = db.execute(
+        """WITH targets AS MATERIALIZED (
+            SELECT protocol,supplier_id,payment_date,amount_cents FROM occurrences
+            WHERE protocol IS NOT NULL AND candidate_id IN (SELECT value FROM json_each(?))
+        ), protocols AS (
+            SELECT protocol FROM targets UNION SELECT value FROM json_each(?)
+        )
+        SELECT a.occurrence_id,p.protocol FROM fragment_hints h JOIN occurrences a USING (occurrence_id)
+        JOIN protocols p ON p.protocol LIKE h.value || '%' WHERE h.kind='protocol'
+        UNION
+        SELECT a.occurrence_id,p.protocol FROM fragment_hints h JOIN occurrences a USING (occurrence_id)
+        JOIN targets p ON p.supplier_id=h.value
+            AND (p.payment_date=a.payment_date OR p.amount_cents=a.amount_cents)
+        WHERE h.kind='tax_id'""",
+        (match_targets, packed(protocol.values if protocol else ())),
+    ).fetchall()
+    # Lacuna sem delimitação permanece impeditiva. Trechos delimitados só podem
+    # receber T3 no verificador e nunca são eliminados pela aparência do conteúdo.
+    segments = db.execute(
+        "SELECT occurrence_id FROM occurrences WHERE parsing IN ('gap','truncated') "
+        "AND relevance!='nao_financeiro' AND (bounded=0 OR protocol IS NULL)"
+    ).fetchall()
     issue_rows = db.execute(
         "SELECT i.payload FROM issues i JOIN sources s ON s.file_id=i.file_id "
         "WHERE i.occurrence_id IS NULL AND s.kind!='catalog'"
     )
     issues = [DataIssue.model_validate_json(row[0]) for row in issue_rows]
-    return (
-        {ident for ident, _ in rows if ident} | set(fragments_),
-        {candidate for _, candidate in rows if candidate},
-        issues,
+    # A lacuna de rastro fica solta mesmo se outros campos refutarem a
+    # correspondência literal. Seu escopo indica hipótese, jamais identidade.
+    issues.extend(
+        DataIssue(
+            issue_id=opaque("is", ident, "rastro_identidade", protocol),
+            kind=IssueKind.UNPARSED_FRAGMENT,
+            scope=f"vinculo:{protocol}",
+            affected_fields=("protocol",),
+        )
+        for ident, protocol in traces
     )
+    occurrence_ids = {ident for ident, _ in rows if ident}
+    auxiliary = {candidate for _, candidate in rows if candidate}
+    if db.execute(
+        "SELECT 1 FROM occurrences WHERE relevance='auxiliar' AND bounded=1 LIMIT 1"
+    ).fetchone():
+        issues.append(
+            DataIssue(
+                issue_id=opaque("is", snapshot_id(db), "auxiliares_delimitados"),
+                kind=IssueKind.HISTORICAL_UNCERTAINTY,
+                scope="ocorrencias_auxiliares_preservadas_sem_vinculo_material",
+            )
+        )
+    return occurrence_ids | {ident for (ident,) in segments}, auxiliary, issues
 
 
 def hydrate(db, candidates, gap_ids):
@@ -442,13 +407,28 @@ class SQLiteRetrieval:
             started = time.perf_counter_ns()
             try:
                 if gap_query:
-                    occurrence_gaps, ids, source_issues = function(db, criteria)
+                    occurrence_gaps, ids, source_issues = function(db, criteria, selected)
                     gaps.update(occurrence_gaps)
                 else:
                     ids, source_issues = function(db, criteria), []
                     occurrence_gaps = set()
                 _, related = hydrate(db, ids, occurrence_gaps)
-                items = {item.issue_id: item for item in (*related, *source_issues)}
+                residual = tuple(
+                    item for item in source_issues if item.kind == IssueKind.HISTORICAL_UNCERTAINTY
+                )
+                items = {
+                    item.issue_id: item
+                    for item in (*related, *source_issues)
+                    if item.kind != IssueKind.HISTORICAL_UNCERTAINTY
+                }
+                if residual:
+                    record(
+                        "risco_historico",
+                        criteria=criteria,
+                        defects=residual,
+                        started=started,
+                        required=False,
+                    )
                 selected.update(ids)
                 record(
                     query,
@@ -602,6 +582,9 @@ class SQLiteRetrieval:
         if exact:
             operation("estruturada", candidate_ids, exact)
             operation("concorrentes", partial_candidates, relevant)
+            financial = tuple(c for c in relevant if c.column != "cost_center")
+            if financial and financial != relevant and not protocols:
+                operation("concorrentes_sem_centro", partial_candidates, financial)
         else:
             for query in ("estruturada", "concorrentes"):
                 record(query, status=CoverageStatus.PENDING, reason="sem_indicio_normalizado")
