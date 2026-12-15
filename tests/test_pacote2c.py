@@ -826,40 +826,221 @@ def test_imp07_opaque_gap_is_an_effective_blockage(dataset):  # noqa: F811
     assert metrics["snapshot"] == store.snapshot() and metrics["consulta"] == "3.0"
 
 
-def test_imp07_script_rejects_missing_or_incompatible_measurement(dataset, tmp_path):  # noqa: F811
+@pytest.fixture
+def measured(dataset, tmp_path):  # noqa: F811
+    """Partição congelada sintética, snapshot e casos de desenvolvimento favorável/bloqueante."""
+    import argparse
+    import csv
     import json
-    import os
-    import re
-    import subprocess
-    import sys
-    from pathlib import Path
 
-    from evaluation.finance_data import measure
+    from evaluation.private_run import GROUP_FIELDS, freeze
 
-    script = Path("scripts/executar_pacote2c.sh").read_text()
-    code = re.search(r"check_blockage\(\) \{.*?<<'PY'\n(.*?)\nPY\n", script, re.S)[1]
+    labels = tmp_path / "rotulos.csv"
+    with labels.open("w") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(GROUP_FIELDS)
+        for i in range(200):
+            writer.writerow((f"SYN-{i}", list(Action)[(i // 2) % 3], f"g{i // 2}", f"texto {i}"))
+    split = tmp_path / "split"
+    freeze(argparse.Namespace(labels=labels, output=split))
+    manifest = json.loads((split / "split.json").read_text())
+    development, holdout = sorted(manifest["development"]), sorted(manifest["holdout"])
     store = rebuilt(dataset, {})
-    report = tmp_path / "bloqueio.json"
 
-    def run():
-        env = os.environ | {"PYTHONPATH": "src:."}
-        return subprocess.run(
-            [sys.executable, "-c", code, str(report), str(store.path)],
-            capture_output=True,
-            env=env,
-        ).returncode
+    def write(name, protocol, ident):
+        request, interpreted = search(clue(Clue.PROTOCOL, protocol))
+        row = {
+            "request": request.model_copy(update={"request_id": ident}).model_dump(mode="json"),
+            "interpretation": interpreted.model_dump(mode="json"),
+        }
+        path = tmp_path / name
+        path.write_text(json.dumps(row) + "\n")
+        return path
 
-    assert run() != 0  # medição ausente
-    good = measure(store, [search(clue(Clue.PROTOCOL, P1))])
-    report.write_text(json.dumps(good))
-    assert run() == 0
+    return {
+        "store": store,
+        "split": split,
+        "good": write("bons.jsonl", P1, development[0]),
+        "blocking": write("bloqueantes.jsonl", "PAG-2026-000555", development[0]),
+        "holdout": write("reserva.jsonl", P1, holdout[0]),
+        "report": tmp_path / "bloqueio.json",
+        "tmp": tmp_path,
+    }
+
+
+def ns(m, cases):
+    import argparse
+
+    return argparse.Namespace(db=m["store"].path, split=m["split"], cases=cases, report=m["report"])
+
+
+def measure_to_report(m, cases):
+    import json
+
+    from evaluation.finance_data import compare
+
+    m["report"].write_text(json.dumps(compare(ns(m, cases))))
+
+
+def test_imp07_valid_measurement_allows_resumption_and_survives_identical_rewrite(measured):
+    from evaluation.finance_data import verify_measurement
+
+    measure_to_report(measured, measured["good"])
+    assert verify_measurement(ns(measured, measured["good"]))["medicao"] == "valida"
+    measured["good"].write_bytes(measured["good"].read_bytes())  # mesmo conteúdo
+    assert verify_measurement(ns(measured, measured["good"]))["medicao"] == "valida"
+
+
+def test_imp07_swapping_favorable_set_for_blocking_invalidates_measurement(measured):
+    import shutil
+
+    from evaluation.finance_data import verify_measurement
+
+    measure_to_report(measured, measured["good"])
+    shutil.copy(measured["blocking"], measured["good"])  # mesmo caminho, outro conteúdo
+    with pytest.raises(ValueError, match="incompativel"):
+        verify_measurement(ns(measured, measured["good"]))
+    # Relatório adulterado para parecer favorável também é recusado: o resultado é refeito.
+    import json
+
+    report = json.loads(measured["report"].read_text())
+    measure_to_report(measured, measured["blocking"])
+    blocked = json.loads(measured["report"].read_text())
+    assert blocked["bloqueio_generalizado"] is True
+    with pytest.raises(ValueError, match="inconclusiva_ou_bloqueante"):
+        verify_measurement(ns(measured, measured["blocking"]))
+    measured["report"].write_text(json.dumps(blocked | {"bloqueio_generalizado": False}))
+    with pytest.raises(ValueError, match="incompativel"):
+        verify_measurement(ns(measured, measured["blocking"]))
+    assert report["bloqueio_generalizado"] is False
+
+
+def test_imp07_altered_content_even_by_one_byte_is_rejected(measured):
+    from evaluation.finance_data import verify_measurement
+
+    measure_to_report(measured, measured["good"])
+    measured["good"].write_bytes(measured["good"].read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="incompativel"):
+        verify_measurement(ns(measured, measured["good"]))
+
+
+def test_imp07_reserve_cases_and_missing_inputs_are_rejected(measured):
+    from evaluation.finance_data import compare, verify_measurement
+
+    with pytest.raises(ValueError, match="fora_do_desenvolvimento"):
+        compare(ns(measured, measured["holdout"]))
+    with pytest.raises(OSError):
+        verify_measurement(ns(measured, measured["good"]))  # relatório ausente
+    measure_to_report(measured, measured["good"])
+    with pytest.raises(OSError):
+        verify_measurement(ns(measured, measured["tmp"] / "inexistente.jsonl"))
+    measured["good"].write_text("")
+    with pytest.raises(ValueError, match="vazia"):
+        verify_measurement(ns(measured, measured["good"]))
+
+
+def test_imp07_other_partition_or_snapshot_report_is_rejected(measured):
+    import json
+
+    from evaluation.finance_data import verify_measurement
+
+    measure_to_report(measured, measured["good"])
+    report = json.loads(measured["report"].read_text())
     for change in (
         {"snapshot": "snap-outro"},
+        {"particao_sha256": "0" * 64},
+        {"casos_sha256": "0" * 64},
+        {"ids_sha256": "0" * 64},
         {"consulta": "2.1"},
-        {"pedidos": 0},
-        {"bloqueio_generalizado": True},
-        {"bloqueio_generalizado": None},
+        {"ingestao": "2"},
     ):
-        report.write_text(json.dumps(good | change))
-        assert run() != 0, change
-    assert "OLX_CASES" in script and "sem medição não há resultado" in script
+        measured["report"].write_text(json.dumps(report | change))
+        with pytest.raises(ValueError, match="incompativel"):
+            verify_measurement(ns(measured, measured["good"]))
+    measured["report"].write_text(json.dumps(report))
+    (measured["split"] / "split.json").chmod(0o600)
+    data = json.loads((measured["split"] / "split.json").read_text())
+    data["development"], data["holdout"] = data["holdout"], data["development"]
+    (measured["split"] / "split.json").write_text(json.dumps(data))
+    with pytest.raises(ValueError):
+        verify_measurement(ns(measured, measured["good"]))
+
+
+def test_imp07_script_checks_binding_before_any_inference():
+    from pathlib import Path
+
+    script = Path("scripts/executar_pacote2c.sh").read_text()
+    assert "verificar-medicao" in script and "sem medição não há retomada" in script
+    start = script.index("start_ollama() {")
+    assert "check_blockage" in script[start : start + 120]
+    retomar = script.index("  retomar)")
+    assert "check_blockage" in script[retomar : retomar + 80]
+
+
+# --- IMP-02 (rodada 2): evidência de elementos desconhecidos independe do caminho -------------
+
+ATTRS = f'protocolo="{P1}" cnpj="{TAX_OTHER}"'
+SHAPES = {
+    "folha_com_texto": f"<m {ATTRS}>999,00</m>",
+    "autocontido": f"<m {ATTRS}/>",
+    "vazio_com_fechamento": f"<m {ATTRS}></m>",
+    "conteiner_com_filho_sem_atributo": f"<grupo {ATTRS}><item>x</item></grupo>",
+    "conteiner_com_texto_e_filho": f"<grupo {ATTRS}>texto<item/></grupo>",
+    "irmaos": f"<a/><b>nota</b><m {ATTRS}/>",
+    "aninhado": f"<a><b><m {ATTRS}/></b></a>",
+    "filho_com_atributo_sob_pai_limpo": f"<a><b>nota</b><m {ATTRS}/></a>",
+}
+
+
+@pytest.mark.parametrize("recovered", [False, True])
+@pytest.mark.parametrize("shape", sorted(SHAPES))
+def test_imp02_every_shape_keeps_financial_attributes_investigable(dataset, shape, recovered):  # noqa: F811
+    body = f"<lote>{SHAPES[shape]}</lote>" if not recovered else f"<lote>{SHAPES[shape]}<Registro"
+    store = rebuilt(dataset, {"comprovantes/xml/mov.xml": body})
+    with store.read() as db:
+        carrying = db.execute(
+            "SELECT o.relevance FROM occurrences o JOIN fragment_hints h USING (occurrence_id) "
+            "WHERE h.kind='protocol' AND h.value=? AND o.file_id IN "
+            "(SELECT file_id FROM sources WHERE path LIKE '%mov.xml')",
+            (P1,),
+        ).fetchall()
+    assert carrying and all(relevance != "nao_financeiro" for (relevance,) in carrying)
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao != Action.SEND
+
+
+@pytest.mark.parametrize("recovered", [False, True])
+def test_imp02_unrelated_element_with_attributes_is_excluded_by_protocol(dataset, recovered):  # noqa: F811
+    element = f'<m protocolo="{P9}" cnpj="{TAX_OTHER}"/>'
+    body = f"<lote>{element}</lote>" if not recovered else f"<lote>{element}<Registro"
+    store = rebuilt(dataset, {"comprovantes/xml/mov.xml": body})
+    gaps = retrieve(store, clue(Clue.PROTOCOL, P1)).issues
+    result = decide(store, clue(Clue.PROTOCOL, P1))
+    if not recovered:
+        assert result.row.acao == Action.SEND and not result.audit.evidence["gaps"]
+    assert gaps is not None
+
+
+def test_imp02_evidence_stays_with_its_own_element(dataset):  # noqa: F811
+    body = (
+        f'<lote><m protocolo="{P9}" cnpj="{TAX}"/><m protocolo="{P1}" cnpj="{TAX_OTHER}"/></lote>'
+    )
+    store = rebuilt(dataset, {"comprovantes/xml/mov.xml": body})
+    with store.read() as db:
+        rows = db.execute(
+            "SELECT o.position,group_concat(h.value) FROM occurrences o JOIN fragment_hints h "
+            "USING (occurrence_id) WHERE h.kind='protocol' AND o.file_id IN "
+            "(SELECT file_id FROM sources WHERE path LIKE '%mov.xml') GROUP BY o.position"
+        ).fetchall()
+    assert sorted(value for _, value in rows) == sorted([P1, P9])
+
+
+def test_imp02_structurally_plain_content_is_still_non_financial(dataset):  # noqa: F811
+    body = "<lote><cabecalho>Relatório interno</cabecalho><rodape>fim</rodape></lote>"
+    store = rebuilt(dataset, {"comprovantes/xml/plano.xml": body})
+    with store.read() as db:
+        got = db.execute(
+            "SELECT DISTINCT relevance FROM occurrences WHERE file_id IN "
+            "(SELECT file_id FROM sources WHERE path LIKE '%plano.xml')"
+        ).fetchall()
+    assert got == [("nao_financeiro",)]
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND

@@ -258,6 +258,7 @@ TOKENS = re.compile(
     re.S,
 )
 TAG = re.compile(r"<(/?)([A-Za-z_][\w.:-]*)")
+ATTRIBUTE = re.compile(r"\s[^\s=/<>]+\s*=")
 XML_DECL = re.compile(r"""^\ufeff?<\?xml\s+[^?]*?encoding\s*=\s*['"]([\w.-]+)['"]""", re.I)
 XML_ENCODING = {
     "utf-8": "utf-8",
@@ -405,7 +406,16 @@ def xml(data: bytes) -> Iterator[Record]:
         yield from recover_xml(data)
         return
 
+    def start_tag(node):
+        attributes = " ".join(f'{key}="{value}"' for key, value in node.attrib.items())
+        return f"<{node.tag} {attributes}>" if attributes else f"<{node.tag}>"
+
     def visit(node, path):
+        """Cada elemento desconhecido preserva a própria evidência (atributos e texto direto).
+
+        A evidência fica associada ao elemento de origem: nunca se combina com a de irmãos,
+        pais ou filhos, e nenhuma forma (folha, vazio, contêiner, misto) a descarta.
+        """
         if not isinstance(node.tag, str):
             return
         if node.tag in XML_RECORDS:
@@ -419,34 +429,33 @@ def xml(data: bytes) -> Iterator[Record]:
             else:
                 yield xml_record(node, path, "intact")
             return
-        if not len(node) and (node.text or "").strip():
-            yield gap(
-                path,
-                "xml",
-                "elemento_desconhecido",
-                fragment=etree.tostring(node, encoding="unicode", with_tail=False)
-                if node.attrib
-                else node.text,
-            )
-        elif etree.QName(node).localname in XML_RECORDS:
+        if etree.QName(node).localname in XML_RECORDS:
             yield gap(
                 path,
                 "xml",
                 "namespace_desconhecido",
                 fragment=etree.tostring(node, encoding="unicode", with_tail=False),
             )
-        else:
-            for number, child in enumerate(node, 1):
-                yield from visit(child, f"{path}/{number}")
-            if len(node) and (
-                (node.text or "").strip() or any((child.tail or "").strip() for child in node)
-            ):
-                yield gap(
-                    f"{path}:texto",
-                    "xml",
-                    "texto_nao_segmentado",
-                    fragment=" ".join([node.text or "", *(child.tail or "" for child in node)]),
-                )
+            return
+        own = (node.text or "").strip() if not len(node) else ""
+        if node.attrib or own:
+            yield gap(
+                path,
+                "xml",
+                "elemento_desconhecido",
+                fragment=start_tag(node) + (node.text or "") if node.attrib else own,
+            )
+        for number, child in enumerate(node, 1):
+            yield from visit(child, f"{path}/{number}")
+        if len(node) and (
+            (node.text or "").strip() or any((child.tail or "").strip() for child in node)
+        ):
+            yield gap(
+                f"{path}:texto",
+                "xml",
+                "texto_nao_segmentado",
+                fragment=" ".join([node.text or "", *(child.tail or "" for child in node)]),
+            )
 
     yield from visit(root, "elemento:1")
 
@@ -499,7 +508,7 @@ def recover_xml(data: bytes) -> Iterator[Record]:
                 start = offset
                 poisoned = False
                 stack = [] if empty else [key]
-            elif key in XML_RECORDS or empty or ":" in key:
+            elif key in XML_RECORDS or empty or ":" in key or ATTRIBUTE.search(literal):
                 yield gap(
                     f"caracteres:{offset}-{pos}", "xml", "elemento_nao_segmentado", fragment=literal
                 )

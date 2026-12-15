@@ -40,7 +40,7 @@ por ID e hash no preflight.
 
 ## Verificação (DEV, sintética)
 
-`uv sync --locked`, `pytest` (298 testes), `ruff check`, `ruff format --check` e
+`uv sync --locked`, `pytest` (323 testes), `ruff check`, `ruff format --check` e
 `git diff --check` passaram. Os testes novos (`tests/test_pacote2c.py`) cobrem os
 14 cenários obrigatórios. Três expectativas antigas de `test_finance_data.py`
 mudaram porque codificavam o defeito (auxiliar de outro fornecedor e trecho
@@ -71,12 +71,12 @@ snapshot. Consultas por protocolo usam índice.
 | Impedimento | Correção e regressão |
 | --- | --- |
 | IMP-01 | `fragments.incompatible` retorna compatível diante de coincidência de protocolo, sem avaliar CNPJ. Teste: `test_imp01_*` (mesmo protocolo com CNPJ igual ou divergente escala, e protocolo alheio continua excluído). |
-| IMP-02 | O parser XML estrito serializa elemento com atributos. `classify` nunca marca marcação como não financeira. Teste: `test_imp02_*`. |
+| IMP-02 | Causa estrutural: a visita descartava atributos de elementos vazios, contêineres e mistos, e, na recuperação, de tags de abertura. Agora cada elemento desconhecido preserva a própria evidência (atributos e texto direto), associada ao seu elemento, sem combinar irmãos, pais ou filhos, no modo estrito e no de recuperação. Só conteúdo estruturalmente simples, sem marcação, é não financeiro. Testes: `test_imp02_*` (8 formas × estrito/recuperado, associação, exclusão por protocolo, controle plano). |
 | IMP-03 | Inferência por conteúdo removida e equivalência por semântica do campo. Testes: `test_imp03_*` (três planilhas, valores 10/-10, controle positivo). |
 | IMP-04 | Critério recorrente de mês/dia. Testes: `test_imp04_*` (13 datas indeterminam, anomalia isolada preservada). |
 | IMP-05 | Validação estrita por expressão regular. Testes: `test_imp05_*` e `test_copy_number_*`. |
 | IMP-06 | `preparar-particao` verifica a partição existente sem abrir o snapshot. Teste: `test_preflight_prepares_and_preserves_reviewed_group_partition` (snapshot anterior intacto por hash, novo ausente, depois construído). |
-| IMP-07 | `measure` roda o verificador e separa lacuna recuperada, lacuna relevante e impedimento efetivo. O alarme usa só o impedimento efetivo. `bloqueio` exige `OLX_CASES` e a retomada exige medição com snapshot, consulta e ingestão atuais. Testes: `test_imp07_*`, incluindo a execução do trecho do roteiro. |
+| IMP-07 | A medição liga snapshot, versões de ingestão e consulta, SHA-256 do conteúdo dos casos, identidade da partição congelada (split, marcador e rótulos) e hash dos IDs. `verificar-medicao` relê os casos atuais, confere pertencimento à partição de desenvolvimento e refaz a medição determinística, exigindo igualdade com o relatório e ausência de bloqueio. Roda antes de qualquer inferência (`start_ollama` e `retomar`). Rejeita casos ausentes, alterados (mesmo em um byte) ou trocados, reserva, outro snapshot ou partição, e medição inconclusiva ou bloqueante. Testes: `test_imp07_*`. |
 
 O roteiro `scripts/executar_pacote2c.sh` reutiliza o 2B e `evaluation`. As
 estimativas de tempo abaixo são **estimativas**, não medições.

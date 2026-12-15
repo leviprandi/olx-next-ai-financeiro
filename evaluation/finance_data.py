@@ -1,6 +1,7 @@
 """Entrada manual do candidato para ingestão e diagnóstico agregado do Pacote 1A."""
 
 import argparse
+import hashlib
 import json
 import os
 import pwd
@@ -188,29 +189,75 @@ def measure(store, cases):
     }
 
 
-def compare(args):
-    directory = external_path(args.split)
-    freeze = json.loads((directory / "concluido.json").read_text())
-    split = json.loads((directory / "split.json").read_text())
-    development = set(split["development"])
-    holdout = set(split["holdout"])
-    if freeze.get("version") != 1 or split.get("version") != 1 or development & holdout:
-        raise ValueError("particao_invalida")
+def partition_identity(directory) -> str:
+    """Identidade da partição congelada: split, marcador e fingerprint dos rótulos agrupados."""
+    digest = hashlib.sha256()
+    for name in ("split.json", "concluido.json"):
+        digest.update(hashlib.sha256((directory / name).read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def load_cases(content: bytes, directory):
+    """Casos lidos do conteúdo informado, só da partição de desenvolvimento congelada."""
+    from evaluation.pacote2 import selected_ids
+
+    development, _ = selected_ids(directory, "desenvolvimento")
     cases = {}
-    with external_path(args.cases).open(encoding="utf-8") as handle:
-        for line in handle:
-            row = json.loads(line)
-            request = Request.model_validate_json(json.dumps(row["request"]))
-            if request.request_id not in development or request.request_id in cases:
-                raise ValueError("pedido_fora_do_desenvolvimento_ou_repetido")
-            interpretation = InterpretedRequest.model_validate_json(
-                json.dumps(row["interpretation"])
-            )
-            interpretation.verify_evidence(request.text)
-            cases[request.request_id] = request, interpretation
+    for line in content.decode("utf-8").splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        request = Request.model_validate_json(json.dumps(row["request"]))
+        if request.request_id not in development or request.request_id in cases:
+            raise ValueError("pedido_fora_do_desenvolvimento_ou_repetido")
+        interpretation = InterpretedRequest.model_validate_json(json.dumps(row["interpretation"]))
+        interpretation.verify_evidence(request.text)
+        cases[request.request_id] = request, interpretation
     if not cases:
         raise ValueError("amostra_vazia")
-    return measure(FinancialStore(external_path(args.db)), cases.values())
+    return cases
+
+
+def bind(content: bytes, directory, cases) -> dict:
+    return {
+        "casos_sha256": hashlib.sha256(content).hexdigest(),
+        "ids_sha256": hashlib.sha256("\n".join(sorted(cases)).encode()).hexdigest(),
+        "particao_sha256": partition_identity(directory),
+    }
+
+
+def compare(args):
+    directory = external_path(args.split)
+    # Um único acesso ao conteúdo: o que é medido é exatamente o que recebe o hash.
+    content = external_path(args.cases).read_bytes()
+    cases = load_cases(content, directory)
+    store = FinancialStore(external_path(args.db))
+    return measure(store, cases.values()) | bind(content, directory, cases)
+
+
+VOLATILE = {"duracao_consulta_lacunas_ms"}
+
+
+def verify_measurement(args):
+    """Confere o vínculo da medição com o conteúdo atual antes de qualquer inferência.
+
+    Refaz a medição determinística (sem inferência) sobre os casos atuais e exige que o
+    relatório coincida: snapshot, versões, casos, partição e resultado. Rejeita medição
+    ausente, casos alterados ou trocados, reserva e relatório de outro snapshot ou partição.
+    """
+    directory = external_path(args.split)
+    report = json.loads(external_path(args.report).read_text())
+    content = external_path(args.cases).read_bytes()
+    cases = load_cases(content, directory)
+    current = measure(FinancialStore(external_path(args.db)), cases.values()) | bind(
+        content, directory, cases
+    )
+    comparable = {key: value for key, value in current.items() if key not in VOLATILE}
+    if {key: report.get(key) for key in comparable} != comparable:
+        raise ValueError("medicao_incompativel_com_casos_particao_ou_snapshot")
+    if current["bloqueio_generalizado"] is not False or not current["pedidos"]:
+        raise ValueError("medicao_inconclusiva_ou_bloqueante")
+    return {"medicao": "valida", "pedidos": current["pedidos"], **bind(content, directory, cases)}
 
 
 def main():
@@ -228,6 +275,10 @@ def main():
     delta_parser.add_argument("--db", type=Path, required=True)
     delta_parser.add_argument("--before", type=Path, required=True)
     delta_parser.set_defaults(run=compare_snapshots)
+    verify_parser = commands.add_parser("verificar-medicao")
+    for name in ("db", "split", "cases", "report"):
+        verify_parser.add_argument(f"--{name}", type=Path, required=True)
+    verify_parser.set_defaults(run=verify_measurement)
     compare_parser = commands.add_parser("medir-lacunas")
     compare_parser.add_argument("--db", type=Path, required=True)
     compare_parser.add_argument("--split", type=Path, required=True)

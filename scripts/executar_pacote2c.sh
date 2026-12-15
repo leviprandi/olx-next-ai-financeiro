@@ -86,30 +86,10 @@ PY
 # A retomada exige uma medição válida: casos presentes, versões e snapshot iguais aos atuais
 # e ausência de bloqueio sistêmico. Medição ausente, inconclusiva ou bloqueante interrompe.
 check_blockage() {
-  p2 python - "$reports/bloqueio-generalizado.json" "$db" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-from olx_finance.data.retrieval import QUERY_VERSION
-from olx_finance.data.store import INGESTION_VERSION, FinancialStore
-
-try:
-    report = json.loads(Path(sys.argv[1]).read_text())
-    store = FinancialStore(Path(sys.argv[2]))
-    snapshot = store.snapshot()
-except (OSError, ValueError):
-    raise SystemExit("Medição de bloqueio ausente ou ilegível: execute bloqueio.") from None
-if (
-    report.get("snapshot") != snapshot
-    or report.get("consulta") != QUERY_VERSION
-    or report.get("ingestao") != INGESTION_VERSION
-    or not report.get("pedidos")
-    or report.get("bloqueio_generalizado") is not False
-):
-    raise SystemExit("Medição inválida, incompatível ou com bloqueio generalizado: interrompa.")
-print("Medição válida; impedimentos efetivos abaixo do alarme operacional.")
-PY
+  [[ -n ${OLX_CASES:-} && -f $OLX_CASES ]] || fail "Informe OLX_CASES (casos de desenvolvimento): sem medição não há retomada."
+  p2 python -m evaluation.finance_data verificar-medicao --db "$db" --split "$split" \
+    --cases "$OLX_CASES" --report "$reports/bloqueio-generalizado.json" >/dev/null ||
+    fail "Medição ausente, inconclusiva, bloqueante ou não vinculada aos casos, à partição e ao snapshot atuais."
 }
 
 preflight() {
@@ -133,6 +113,7 @@ preflight() {
 
 start_ollama() {
   local logfile index
+  check_blockage
   command -v ollama >/dev/null || fail "Ollama 0.40.22 e o peso local precisam estar disponíveis."
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
     fail "Libere a porta local do Ollama antes da avaliação."
