@@ -213,15 +213,20 @@ reconhecimento genérico e exclusão. A política ratificada está nas
 O primeiro candidato PI-04, `f0c1bf7210dd9448e07209e9bee0953c3eacc6b4`,
 foi reprovado. Sua referência e as versões acima compõem o histórico.
 
-- Ingestão **5**, esquema **4**, consulta **5.0**, entrada **pi04-evidencias**.
+- Ingestão **6**, esquema **4**, consulta **5.0**, entrada **pi04-evidencias**.
   Reconstruir em novo destino. O esquema protege a abertura do snapshot
   anterior pelo código atual e as versões invalidam medições e checkpoints antigos.
 - Campos de protocolo e CNPJ com dano periférico preservam os rastros nas
   famílias reconhecidas pelo layout. Um rastro de protocolo pode conter o
-  marcador, quatro dígitos de ano e uma sequência parcial, com separadores
-  ASCII de espaço, ponto, sublinhado, barra e hífen. Nenhuma pista assume a
-  autoridade de um fato. Colunas desconhecidas têm indício apenas com token
-  integral. Metadados reconhecidos são preservados com sua proveniência.
+  marcador, quatro dígitos de ano e uma sequência parcial. Para comparar
+  uma pista, o backend aplica equivalência Unicode NFKC e trata traços e
+  espaços Unicode como separadores. Quando o início do marcador foi
+  cortado, só o ano e a sequência completos, ocupando todo o campo de
+  protocolo conhecido, sustentam a pista. Isso abrange a remoção de um a
+  três caracteres no início ou no fim das formas canônicas compactas e
+  separadas. O bruto preserva o valor original. Colunas desconhecidas
+  continuam exigindo token integral. Metadados reconhecidos mantêm sua
+  proveniência e ficam fora do índice de identidade.
 - Valores de aliases Excel concorrentes e folhas de protocolo repetidas no
   XML são preservados. O TXT mantém o corpo original a partir do cabeçalho
   inválido, dentro do limite de conservação do fragmento. Trechos que excedem

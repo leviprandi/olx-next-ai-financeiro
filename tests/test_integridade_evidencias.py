@@ -28,6 +28,19 @@ from tests.test_pi04 import AMOUNT, DATE, PROTOCOL, SUPPLIER
 TXT = "comprovantes/txt/integridade.txt"
 XML = "comprovantes/xml/integridade.xml"
 XLSX = "comprovantes/excel/integridade.xlsx"
+TRUNCATED_PROTOCOLS = [
+    pytest.param(
+        token[width:] if side == "inicio" else token[:-width],
+        id=f"{style}-{side}-{width}",
+    )
+    for style, token in (("separado", P1), ("compacto", P1.replace("-", "")))
+    for side in ("inicio", "fim")
+    for width in (1, 2, 3)
+]
+COMPATIBLE_PROTOCOLS = [
+    pytest.param(P1.replace("-", char), id=f"separador-{ord(char):04x}")
+    for char in ("\u00a0", "\u2009", "\u2011", "\u2013", "\u2212")
+] + [pytest.param("ＰＡＧ-２０２６-０００００１", id="largura-total")]
 
 
 def _request(store, *criteria):
@@ -282,3 +295,56 @@ def test_gate_metadado_nao_herda_contexto_de_coluna_desconhecida(tmp_path, layou
                JOIN sources s USING(file_id) WHERE s.path=? AND h.value=?""",
             (source, P1),
         ).fetchone() == (0,)
+
+
+@pytest.mark.parametrize("layout", ["txt", "xlsx", "xml"])
+@pytest.mark.parametrize("identifier", [*TRUNCATED_PROTOCOLS, *COMPATIBLE_PROTOCOLS])
+def test_rastro_preservado_apos_perda_periferica_ou_equivalencia_unicode(
+    tmp_path, layout, identifier
+):
+    if layout == "txt":
+        source, body = (
+            TXT,
+            HEADER
+            + "\n"
+            + line(
+                identifier, amount="999,00", date="18/09/2026", tax=TAX_OTHER, name="Bosque Lunar"
+            ),
+        )
+    elif layout == "xlsx":
+        source, body = (
+            XLSX,
+            workbook(
+                (
+                    "Sintética",
+                    [
+                        ("Protocolo", "Data", "Valor", "CNPJ", "Centro de custo", "Via"),
+                        (identifier, "18/09/2026", "999,00", TAX_OTHER, "CC-TI-01", 1),
+                    ],
+                )
+            ),
+        )
+    else:
+        source, body = (
+            XML,
+            v1(identifier, amount="999,00", tax=TAX_OTHER, name="Bosque Lunar").replace(
+                "2026-09-08", "2026-09-18"
+            ),
+        )
+    store = rebuilt(base_dataset.__wrapped__(tmp_path), {source: body})
+    with store.read() as db:
+        hints = db.execute(
+            """SELECT o.protocol,json_extract(o.facts,'$.protocol.quality'),
+                      json_extract(o.facts,'$.protocol.original'),h.kind,h.value
+               FROM occurrences o JOIN sources s USING(file_id)
+               JOIN fragment_hints h USING(occurrence_id) WHERE s.path=?""",
+            (source,),
+        ).fetchall()
+    assert len(hints) == 1
+    protocol, quality, raw, kind, hint = hints[0]
+    assert (protocol, quality, raw, kind) == (None, "invalid", identifier, "protocol")
+    assert P1.startswith(hint)
+    for criteria in ((PROTOCOL,), (SUPPLIER, DATE, AMOUNT), (DATE, AMOUNT)):
+        result = decide(store, *criteria)
+        assert result.row.acao == Action.ESCALATE
+        assert not result.audit.evidence["t3_admitidos"]

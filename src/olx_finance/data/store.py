@@ -32,7 +32,7 @@ from .parsers import Record, gap, txt, xml
 from .workbook import excel
 
 SCHEMA_VERSION = 4
-INGESTION_VERSION = "5"
+INGESTION_VERSION = "6"
 MAX_FILE = 96 * 1024 * 1024
 PARSERS = {".xml": xml, ".txt": txt, ".xlsx": excel}
 DIRECTORIES = {"xml": ".xml", "txt": ".txt", "excel": ".xlsx"}
@@ -652,9 +652,10 @@ class FinancialStore:
             db.execute("PRAGMA trusted_schema=OFF")
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("BEGIN")
-            if db.execute("SELECT value FROM metadata WHERE key='schema'").fetchone() != (
-                str(SCHEMA_VERSION),
-            ):
+            versions = dict(
+                db.execute("SELECT key,value FROM metadata WHERE key IN ('schema','ingestion')")
+            )
+            if versions != {"schema": str(SCHEMA_VERSION), "ingestion": INGESTION_VERSION}:
                 raise ValueError("versao_financeira_incompativel")
             if self.expected_snapshot is not None and snapshot_id(db) != self.expected_snapshot:
                 raise ValueError("snapshot financeiro alterado")

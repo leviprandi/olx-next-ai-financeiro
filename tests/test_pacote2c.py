@@ -583,7 +583,7 @@ def test_schema_and_versions_are_incremented(dataset):  # noqa: F811
     from olx_finance.data.retrieval import QUERY_VERSION
     from olx_finance.data.store import INGESTION_VERSION, SCHEMA_VERSION
 
-    assert (INGESTION_VERSION, SCHEMA_VERSION, QUERY_VERSION) == ("5", 4, "5.0")
+    assert (INGESTION_VERSION, SCHEMA_VERSION, QUERY_VERSION) == ("6", 4, "5.0")
     assert datetime(2026, 1, 1) and TAX and CENTER
 
 

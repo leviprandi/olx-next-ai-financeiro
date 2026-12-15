@@ -1,6 +1,7 @@
 """Indícios positivos de identidade, preservados separadamente de fatos válidos."""
 
 import re
+import unicodedata
 
 from lxml import etree
 
@@ -12,9 +13,10 @@ GAP = "lacuna"
 NEUTRAL_REASONS = frozenset(("aba_vazia", "arquivo_vazio", "linha_total"))
 
 # Só nos valores de um campo de protocolo já identificado pelo layout.
-# O marcador e o ano do formato documentado ancoram a pista. Pontuação
-# separadora e dano periférico não convertem o valor em protocolo canônico.
+# O marcador e o ano ancoram o rastro de sequência parcial. Se o dano
+# atingir o início do marcador, só serve o restante integral do campo.
 PROTOCOL_TRACE = re.compile(r"PAG[ ._/-]*([0-9]{4})[ ._/-]*([0-9]{1,6})", re.ASCII | re.I)
+PROTOCOL_TAIL = re.compile(r"(?:AG|G)?[ ._/-]*([0-9]{4})[ ._/-]*([0-9]{6})", re.ASCII | re.I)
 
 
 def _xml_protocol_nodes(original: str | None) -> tuple:
@@ -72,7 +74,17 @@ def identity_traces(protocol, tax_id, *, xml_duplicate=False):
         else (protocol,)
     )
     for value in values:
-        for match in PROTOCOL_TRACE.finditer(value or ""):
+        if not value:
+            continue
+        compatible = unicodedata.normalize("NFKC", value)
+        standardized = "".join(
+            "-" if unicodedata.category(char) == "Pd" or char == "−" else char
+            for char in compatible
+        )
+        probe = " ".join(standardized.split())
+        for match in PROTOCOL_TRACE.finditer(probe):
+            yield "protocol", f"PAG-{match[1]}-{match[2]}"
+        if match := PROTOCOL_TAIL.fullmatch(probe):
             yield "protocol", f"PAG-{match[1]}-{match[2]}"
     for match in norm.TAX.finditer(tax_id or ""):
         yield "tax_id", norm.tax_id(match[0])

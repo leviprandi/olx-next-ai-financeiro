@@ -214,7 +214,7 @@ from olx_finance.data.store import INGESTION_VERSION, SCHEMA_VERSION
 from olx_finance.data.retrieval import QUERY_VERSION
 from evaluation.pacote2 import INPUT_REVISION
 
-if (INGESTION_VERSION, SCHEMA_VERSION, QUERY_VERSION, INPUT_REVISION) != ("5", 4, "5.0", "pi04-evidencias"):
+if (INGESTION_VERSION, SCHEMA_VERSION, QUERY_VERSION, INPUT_REVISION) != ("6", 4, "5.0", "pi04-evidencias"):
     raise SystemExit("Versões do kit divergentes da intervenção PI-04.")
 print(f"sqlite {sqlite3.sqlite_version}; python {sys.version.split()[0]}; versões PI-04 conferidas")
 PY
