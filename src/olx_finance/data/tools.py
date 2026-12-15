@@ -5,7 +5,12 @@ import time
 
 from olx_finance.contracts.interpretation import Clue, Intent, MentionStatus, Precision
 from olx_finance.contracts.request import IdentityStatus
-from olx_finance.contracts.retrieval import CoverageRecord, CoverageStatus, PaymentCandidate
+from olx_finance.contracts.retrieval import (
+    CoverageRecord,
+    CoverageStatus,
+    IssueKind,
+    PaymentCandidate,
+)
 from olx_finance.contracts.tools import InternalToolResult, SupplierHypothesis, ToolContext
 
 from . import normalize as norm
@@ -19,6 +24,7 @@ from .retrieval import (
     query_parameters,
     relevant_gaps,
     resolve_names,
+    verify_xml_duplicate,
 )
 from .store import snapshot_id
 
@@ -68,10 +74,12 @@ class BoundFinancialTools:
                 return ref
         raise ValueError("candidato_fora_do_escopo")
 
-    def gap_reference(self, coverage):
+    def gap_reference(self, coverage, issue_id=None):
         if coverage not in self.result.coverage or coverage.query != "lacunas":
             raise ValueError("hipotese_fora_do_escopo")
-        return self._grant("gap", coverage)
+        if issue_id is not None and issue_id not in coverage.issue_ids:
+            raise ValueError("lacuna_fora_do_escopo")
+        return self._grant("gap", (coverage, issue_id))
 
     def supplier_in_scope(self, ref, allowed_ids):
         grant = self._grants.get(ref)
@@ -219,11 +227,21 @@ class BoundFinancialTools:
     def consultar_lacunas(self, args, ctx):
         self._check(ctx)
         started = time.perf_counter_ns()
-        coverage = self._reference(ctx, args.hypothesis_ref, "gap")
+        coverage, issue_id = self._reference(ctx, args.hypothesis_ref, "gap")
+        issues = tuple(
+            issue
+            for issue in self.result.issues
+            if issue.issue_id in coverage.issue_ids
+            and (issue_id is None or issue.issue_id == issue_id)
+        )
         with self.retrieval.store.read() as db:
             self._snapshot(db)
-        issues = tuple(
-            issue for issue in self.result.issues if issue.issue_id in coverage.issue_ids
-        )
-        audit = self._coverage(ctx, "investigacao_lacunas", started, issues=issues)
-        return InternalToolResult(issues=issues, coverage=(audit,))
+            verified = tuple(
+                proof
+                for issue in issues
+                if (proof := verify_xml_duplicate(db, issue, investigate=True))
+                and proof.kind == IssueKind.VERIFIED_DUPLICATE
+            )
+        found = (*issues, *verified)
+        audit = self._coverage(ctx, "investigacao_lacunas", started, issues=found)
+        return InternalToolResult(issues=found, coverage=(audit,))

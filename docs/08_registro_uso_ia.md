@@ -139,3 +139,13 @@ agregados para contextualizar o gate. Claude Code Opus Alto tem atribuição
 exclusiva de auditoria independente do commit congelado. O parecer e o hash
 integram o fechamento da intervenção. A execução com dados reais segue
 restrita ao candidato na conta pessoal.
+
+## 15/12/2026 — Integridade das evidências PI-04
+
+Codex reproduziu na DEV os defeitos do candidato reprovado e implementou a
+preservação localizada dos rastros, a delimitação contextual e a verificação
+de evidência por consulta. A verificação integrada usa SQLite real e fixtures
+sintéticas, com os resultados do modelo simulado separados da execução local
+do Qwen. O Claude Code foi usado para preflight operacional e tem atribuição
+exclusiva de auditoria independente do hash congelado. Na DEV são usados
+código e fixtures sintéticas. O candidato executa a validação privada.

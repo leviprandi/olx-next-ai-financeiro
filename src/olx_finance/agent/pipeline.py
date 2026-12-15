@@ -162,10 +162,14 @@ class AgentPipeline:
             )
             if identification.leads and not is_grounded(identification, auths):
                 audit.path = "investigation"
+                audit.evidence["acao_antes_da_investigacao"] = decide(
+                    request, interpretation, identification, retrieval, auths
+                ).action.value
                 retrieval, identification, report = self.investigator.run(
                     request, interpretation, retrieval, identification
                 )
                 self._note(audit, report)
+                audit.evidence["turnos_com_progresso"] = report.progress_turns
                 auths = self.investigator.authorizations(
                     request, retrieval, identification.plausible_candidate_ids
                 )

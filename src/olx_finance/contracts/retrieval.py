@@ -60,6 +60,7 @@ class IssueKind(StrEnum):
     MATERIAL_CONFLICT = "conflito_material"
     LOOKUP_FAILURE = "falha_consulta"
     HISTORICAL_UNCERTAINTY = "risco_historico_delimitado"
+    VERIFIED_DUPLICATE = "duplicata_verificada"
 
 
 class DataIssue(Contract):

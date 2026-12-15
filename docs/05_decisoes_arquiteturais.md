@@ -311,3 +311,14 @@ projeção ao modelo e o Gate 2 aplica a autorização antes da decisão de envi
 perda de identidade. Mesmo um envio elegível com T3 pode estar incorreto em um
 desses históricos. T3 registra essa limitação e nunca resolve um centro, uma
 via, folha, concorrência ou conflito material ainda observável.
+
+A intervenção de integridade aplica a PI-04 ratificada à evidência da origem.
+Rastros de campos danificados e pistas de colunas sem alias ficam separados dos
+fatos. Um registro XML v2 malformado só sai do bloqueio global quando o backend
+demonstra sua fronteira, o contexto do layout e a incompatibilidade de data e
+valor com todo o conjunto alvo, sem concorrência ou vínculo observável. O
+registro conserva proveniência e, quando cabível, o risco T3. A verificação
+obrigatória registra conflitos comprovados. A consulta de lacunas pode
+confirmar que um XML repete integralmente uma via já verificada e registrar a
+resolução daquela evidência. O backend continua responsável pelas duas
+verificações de autorização.

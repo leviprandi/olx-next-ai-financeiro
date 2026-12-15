@@ -583,7 +583,7 @@ def test_schema_and_versions_are_incremented(dataset):  # noqa: F811
     from olx_finance.data.retrieval import QUERY_VERSION
     from olx_finance.data.store import INGESTION_VERSION, SCHEMA_VERSION
 
-    assert (INGESTION_VERSION, SCHEMA_VERSION, QUERY_VERSION) == ("4", 3, "4.0")
+    assert (INGESTION_VERSION, SCHEMA_VERSION, QUERY_VERSION) == ("5", 4, "5.0")
     assert datetime(2026, 1, 1) and TAX and CENTER
 
 
@@ -826,7 +826,7 @@ def test_imp07_opaque_gap_is_an_effective_blockage(dataset):  # noqa: F811
     metrics = measure(store, [search(clue(Clue.PROTOCOL, P1)), search(clue(Clue.PROTOCOL, P2))])
     assert metrics["impedimentos_efetivos"] == 2
     assert metrics["bloqueio_generalizado"] is True
-    assert metrics["snapshot"] == store.snapshot() and metrics["consulta"] == "4.0"
+    assert metrics["snapshot"] == store.snapshot() and metrics["consulta"] == "5.0"
 
 
 @pytest.fixture
@@ -976,8 +976,11 @@ def test_imp07_script_checks_binding_before_any_inference():
     assert "verificar-medicao" in script and "sem medição não há retomada" in script
     start = script.index("start_ollama() {")
     assert "check_blockage" in script[start : start + 120]
-    retomar = script.index("  retomar)")
+    retomar = script.index("  retomar|amostra)")
     assert "check_blockage" in script[retomar : retomar + 80]
+    development = script.index("  desenvolvimento)", retomar)
+    assert "evaluate desenvolvimento" not in script[retomar:development]
+    assert "check_reviewed_phase amostra" in script[development : development + 100]
 
 
 # --- IMP-02 (rodada 2): evidência de elementos desconhecidos independe do caminho -------------

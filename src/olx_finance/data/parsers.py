@@ -140,6 +140,28 @@ ALIASES = {
     ),
 }
 HEADINGS = {alias: key for key, aliases in ALIASES.items() for alias in aliases}
+OTHER_LABELS = frozenset(
+    {
+        "vencimento",
+        "data vencimento",
+        "data de vencimento",
+        "dt vencimento",
+        "descricao",
+        "obs",
+        "observacao",
+        "observacoes",
+        "historico",
+        "banco",
+        "agencia",
+        "status",
+        "situacao",
+        "autenticacao",
+        "codigo autenticacao",
+        "item",
+        "seq",
+        "sequencia",
+    }
+)
 
 
 def headings(values) -> tuple[str | None, ...] | None:
@@ -168,13 +190,20 @@ def delimited_rows(source: str, delimiter: str):
         yield position, cells
 
 
+def _original_lines(lines: list[str], position: str, *, following=False) -> str:
+    bounds = position.split(":")[1].split("-")
+    start = int(bounds[0]) - 1
+    end = None if following else int(bounds[-1])
+    return "".join(lines[start:end])
+
+
 def txt(data: bytes, *, encoding: str | None = None) -> Iterator[Record]:
     if encoding:
         text = data.decode(encoding)
     else:
         text, encoding = text_encoding(data)
     if any(ord(c) < 32 and c not in "\r\n\t" for c in text):
-        yield gap("arquivo", "txt", "caractere_controle")
+        yield gap("arquivo", "txt", "caractere_controle", fragment=text)
         return
     lines = text.splitlines()
     century = CENTURY_2000
@@ -183,19 +212,19 @@ def txt(data: bytes, *, encoding: str | None = None) -> Iterator[Record]:
         yield gap("arquivo", "txt", "arquivo_vazio")
         return
     if ";" in first:
+        original = StringIO(text, newline="").readlines()
         rows = delimited_rows(text, ";")
         columns = None
         unassigned = ()
         for position, cells in rows:
             layout = f"txt_semicolon:{encoding}"
             if cells is None:
-                start = int(position.split(":")[1].split("-")[0])
                 yield gap(
                     position,
                     layout,
                     "csv_malformado",
                     truncated=True,
-                    fragment="\n".join(lines[start - 1 :]),
+                    fragment=_original_lines(original, position, following=True),
                 )
             elif cells and any(cells):
                 if columns is None:
@@ -205,19 +234,23 @@ def txt(data: bytes, *, encoding: str | None = None) -> Iterator[Record]:
                             f"{position}-fim",
                             layout,
                             "cabecalho_desconhecido",
-                            fragment=";".join(cells),
+                            fragment=_original_lines(original, position, following=True),
                         )
                         return
+                    metadata = {i for i, cell in enumerate(cells, 1) if name(cell) in OTHER_LABELS}
+                    uncertain = any(
+                        column is None and i not in metadata for i, column in enumerate(columns, 1)
+                    )
                     unassigned = tuple(
                         key
                         for key in ("protocol", "tax_id", "date", "amount", "center", "copy")
-                        if key not in columns and any(column is None for column in columns)
+                        if key not in columns and uncertain
                     )
                 elif len(cells) == len(columns):
                     values = {k: v for k, v in zip(columns, cells) if k}
                     values.update(
                         {
-                            f"coluna:{i}": value
+                            (f"metadado:coluna:{i}" if i in metadata else f"coluna:{i}"): value
                             for i, (key, value) in enumerate(zip(columns, cells), 1)
                             if key is None
                         }
@@ -225,24 +258,34 @@ def txt(data: bytes, *, encoding: str | None = None) -> Iterator[Record]:
                     values.update({key: Unreadable("coluna sem alias") for key in unassigned})
                     yield Record(position, layout, values, century=century)
                 else:
-                    yield gap(position, layout, "colunas_deslocadas", fragment=";".join(cells))
+                    yield gap(
+                        position,
+                        layout,
+                        "colunas_deslocadas",
+                        fragment=_original_lines(original, position),
+                    )
     elif "|" in first:
+        original = StringIO(text, newline="").readlines()
         layout = f"txt_pipe:{encoding}"
         for position, cells in delimited_rows(text, "|"):
             if cells is None:
-                start = int(position.split(":")[1].split("-")[0])
                 yield gap(
                     position,
                     layout,
                     "csv_malformado",
                     truncated=True,
-                    fragment="\n".join(lines[start - 1 :]),
+                    fragment=_original_lines(original, position, following=True),
                 )
             elif cells and any(cells):
                 if len(cells) == len(PIPE):
                     yield Record(position, layout, dict(zip(PIPE, cells)), century=century)
                 else:
-                    yield gap(position, layout, "colunas_deslocadas", fragment="|".join(cells))
+                    yield gap(
+                        position,
+                        layout,
+                        "colunas_deslocadas",
+                        fragment=_original_lines(original, position),
+                    )
     else:
         layout = f"txt_fixed:{encoding}"
         for number, line in enumerate(re.split(r"\r\n|\n|\r", text), 1):
@@ -387,6 +430,7 @@ def xml_record(node, position: str, state: str) -> Record:
             {*V1_FIELDS.values(), "favorecido", "contaDestino", "codigoBarras", "segundaVia"},
             (),
         )
+        result["xml_origem"] = etree.tostring(node, encoding="unicode", with_tail=False)
         return Record(
             position,
             "xml_v1",
@@ -591,6 +635,36 @@ def _tag_attributes(literal: str, key: str):
         return None
 
 
+def _bounded_v2_fields(text: str, closing: list[str]) -> dict | None:
+    """Confere o contexto antes de limitar o alcance de um Registro malformado."""
+    if not closing:
+        return None
+    try:
+        node = strict_xml((text + "".join(f"</{tag}>" for tag in closing)).encode())
+    except etree.XMLSyntaxError:
+        return None
+    if node.tag != "Registro":
+        return None
+    record = xml_record(node, "segmento", "recovered")
+    if any(key.startswith("xml_") for key in record.fields):
+        return None
+    if any(isinstance(value, Unreadable) for value in record.fields.values()):
+        return None
+    for child in node:
+        if not isinstance(child.tag, str):
+            continue
+        if child.tag == "Fav":
+            if set(child.attrib) - {"nome", "cnpj"} or any(
+                leaf.tag not in ("nome", "cnpj") or len(leaf) or leaf.attrib
+                for leaf in child
+                if isinstance(leaf.tag, str)
+            ):
+                return None
+        elif child.attrib or len(child):
+            return None
+    return record.fields
+
+
 def recover_xml(data: bytes) -> Iterator[Record]:
     if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         text = data.decode("utf-16")
@@ -658,6 +732,7 @@ def recover_xml(data: bytes) -> Iterator[Record]:
                 )
                 protocol_count = 0
                 protocol_start = None
+                canonical_v2 = None
             elif key in XML_RECORDS or ":" in key or (not closing and attributes is None):
                 yield gap(
                     f"caracteres:{offset}-{pos}", "xml", "elemento_nao_segmentado", fragment=literal
@@ -686,6 +761,8 @@ def recover_xml(data: bytes) -> Iterator[Record]:
             stack.pop()
         elif key == stack[0]:
             # Fechamento original do registro existe, mas o conteúdo não é bem formado.
+            if outer == "Registro" and not nested and not poisoned:
+                canonical_v2 = _bounded_v2_fields(text[start:offset], list(reversed(stack)))
             stack.clear()
             poisoned = True
         else:
@@ -701,11 +778,15 @@ def recover_xml(data: bytes) -> Iterator[Record]:
                 # Com outro registro iniciado dentro, os limites entre eles não são demonstrados.
                 yield gap(
                     position,
-                    "xml",
+                    "xml_v2" if canonical_v2 is not None else "xml",
                     "registro_malformado",
                     fragment=text[start:pos],
                     bounded=not nested,
-                    fields=recovered_fields if not nested and protocol_count <= 1 else None,
+                    fields=(
+                        canonical_v2 or recovered_fields
+                        if not nested and protocol_count <= 1
+                        else None
+                    ),
                 )
                 seen = True
             else:

@@ -136,11 +136,14 @@ def measure(store, cases):
     metrics = Counter()
     por_classe = {strength: Counter() for strength in ("A", "B", "C")}
     with store.read() as db:
-        all_fragments = db.execute(
-            "SELECT count(*) FROM issues WHERE "
-            "occurrence_id IS NOT NULL "
-            "OR (occurrence_id IS NULL AND file_id IN (SELECT file_id FROM sources WHERE kind!='catalog'))"
-        ).fetchone()[0]
+        snapshot_gaps = {
+            ident
+            for (ident,) in db.execute(
+                "SELECT issue_id FROM issues WHERE occurrence_id IS NOT NULL "
+                "OR (file_id IN (SELECT file_id FROM sources WHERE kind!='catalog'))"
+            )
+        }
+        all_fragments = len(snapshot_gaps)
         t4 = db.execute(
             "SELECT count(*) FROM occurrences WHERE relevance='nao_financeiro'"
         ).fetchone()[0]
@@ -207,11 +210,12 @@ def measure(store, cases):
             metrics["pedidos_com_lacuna_sem_escopo"] += any(
                 issue.issue_id in scoped.issue_ids and issue.scope is None for issue in found.issues
             )
-            metrics["pedidos_em_que_escopo_excluiu_lacunas"] += with_scope < all_fragments
+            scoped_snapshot_gaps = len(snapshot_gaps.intersection(scoped.issue_ids))
+            metrics["pedidos_em_que_escopo_excluiu_lacunas"] += scoped_snapshot_gaps < all_fragments
             metrics["pedidos_sem_lacuna_relevante_com_lacuna_global"] += (
                 with_scope == 0 < all_fragments
             )
-            metrics["lacunas_excluidas_por_pedido_somadas"] += all_fragments - with_scope
+            metrics["lacunas_excluidas_por_pedido_somadas"] += all_fragments - scoped_snapshot_gaps
             metrics["duracao_consulta_lacunas_ms"] += scoped.duration_ms
     total = metrics["pedidos"]
     relevant = metrics["pedidos_com_lacuna_relevante"] / total if total else None

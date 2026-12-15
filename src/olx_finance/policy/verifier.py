@@ -28,6 +28,7 @@ from olx_finance.contracts.retrieval import (
     PaymentOccurrence,
     Quality,
     RetrievalResult,
+    SourceRef,
     SourceState,
 )
 from olx_finance.contracts.verification import (
@@ -110,6 +111,29 @@ def _coverage_state(retrieval: RetrievalResult) -> tuple[bool, list[str]]:
             DecisionReason.TECHNICAL_FAILURE, "sem consulta obrigatória executada"
         )
     return not incomplete, issue_ids
+
+
+def verified_duplicate_sources(
+    retrieval: RetrievalResult, protocol: str | None
+) -> frozenset[SourceRef]:
+    if protocol is None:
+        return frozenset()
+    verified_ids = {
+        ident
+        for query in retrieval.coverage
+        if query.query == "investigacao_lacunas"
+        and not query.required
+        and query.status == CoverageStatus.EXECUTED
+        for ident in query.issue_ids
+    }
+    return frozenset(
+        issue.source
+        for issue in retrieval.issues
+        if issue.issue_id in verified_ids
+        and issue.kind == IssueKind.VERIFIED_DUPLICATE
+        and issue.scope == f"protocolo:{protocol}"
+        and issue.source is not None
+    )
 
 
 def select_via(candidate: PaymentCandidate, retrieval: RetrievalResult) -> SelectedVia:
@@ -393,10 +417,16 @@ class DeterministicVerifier:
         # Auxiliares jamais comprovam identidade. Verificar a ligação ao pagamento
         # independentemente da compatibilidade do registro auxiliar com o pedido.
         known_plausible = [c for c in plausible if c.protocol]
+        verified_duplicates = {
+            source: c.protocol
+            for c in known_plausible
+            for source in verified_duplicate_sources(retrieval, c.protocol)
+        }
         unresolved_aux = [
             c
             for c in retrieval.candidates
             if not c.protocol
+            and c.occurrences[0].source not in verified_duplicates
             and (
                 c in plausible
                 or any(
@@ -433,6 +463,17 @@ class DeterministicVerifier:
             i
             for i in retrieval.issues
             if i.issue_id not in dismissed
+            and not (
+                i.source in verified_duplicates
+                and i.affected_fields == ("protocol",)
+                and (
+                    i.kind == IssueKind.INVALID_FIELD
+                    or (
+                        i.kind == IssueKind.UNPARSED_FRAGMENT
+                        and i.scope == f"vinculo:{verified_duplicates[i.source]}"
+                    )
+                )
+            )
             and _issue_relevant(i, clues)
             and (
                 i.issue_id not in attached

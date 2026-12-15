@@ -57,7 +57,7 @@ AUTH_HEADER = ("Id_pedido", "Protocolo", "autorizacao")
 
 OFFICIAL_GOLD_HEADER = ("id_pedido", "acao", "protocolo", "arquivo", "motivo")
 EXPECTED_CHANNELS = {"csv": 3000, "slack": 3000, "eml": 2000}
-INPUT_REVISION = "pi04"
+INPUT_REVISION = "pi04-evidencias"
 SNAPSHOT_DIAGNOSTICS = {
     "snapshot financeiro com journal ativo",
     "modo_journal_financeiro_incompativel",
@@ -253,6 +253,7 @@ def summarize_run(store, elapsed, completed_now):
     audits = [json.loads(item[0]) for item in store.db.execute("SELECT audit FROM results")]
     durations = sorted(item["seconds"] for item in audits if "seconds" in item)
     defects = Counter()
+    investigation = Counter()
     for item in audits:
         evidence = item.get("evidence", {})
         defects["pedidos_com_lacuna_relevante"] += bool(evidence.get("gaps"))
@@ -261,6 +262,17 @@ def summarize_run(store, elapsed, completed_now):
             query["required"] and query["status"] in ("falhou", "pendente")
             for query in item.get("coverage", ())
         )
+        defects["pedidos_com_t3_admitido"] += bool(evidence.get("t3_admitidos"))
+        defects["pedidos_com_duplicata_verificada"] += any(
+            issue["kind"] == "duplicata_verificada" for issue in evidence.get("issues", ())
+        )
+        if item.get("path") == "investigation":
+            progress = evidence.get("turnos_com_progresso", 0)
+            prior = evidence.get("acao_antes_da_investigacao")
+            investigation["pedidos_com_progresso_verificado"] += bool(progress)
+            if progress and prior and item.get("action") and not item.get("failure"):
+                if prior != item["action"]:
+                    investigation[f"{prior}/{item['action']}"] += 1
     return {
         "fila": store.counts(),
         "processados_nesta_invocacao": completed_now,
@@ -276,6 +288,7 @@ def summarize_run(store, elapsed, completed_now):
         "motivos": dict(Counter(item["reason"] for item in audits if item.get("reason"))),
         "pedidos_com_correcao": sum(item.get("interpretation_attempts", 0) > 1 for item in audits),
         "chamadas": dict(Counter(call for item in audits for call in item.get("tool_calls", ()))),
+        "investigacao": dict(investigation),
         "tokens_entrada": sum(item.get("prompt_tokens", 0) for item in audits),
         "tokens_saida": sum(item.get("output_tokens", 0) for item in audits),
         "cobertura_e_defeitos": dict(defects),
@@ -636,7 +649,11 @@ def private_run(args):
     if not ids <= requests.keys():
         raise ValueError("IDs rotulados ausentes da origem")
     gold = parse_gold(external_path(args.gold), ids)
-    authorized = parse_authorizations(external_path(args.auth), ids) if args.auth else {}
+    auth_path = external_path(args.auth) if args.auth else None
+    auth_hash = hashlib.sha256(auth_path.read_bytes()).hexdigest() if auth_path else None
+    authorized = parse_authorizations(auth_path, ids) if auth_path else {}
+    if auth_path and hashlib.sha256(auth_path.read_bytes()).hexdigest() != auth_hash:
+        raise ValueError("autorizacoes_alteradas_durante_a_leitura")
     settings = InferenceSettings(port=args.port, model=args.model, digest=args.digest)
     backend = OllamaBackend(settings)
     pipeline = sqlite_pipeline(store, backend)
@@ -677,6 +694,8 @@ def private_run(args):
         return {
             "relevancia_lacunas": scope,
             "fase": args.phase,
+            "configuracao_execucao": fingerprint(config),
+            "sha256_autorizacoes": auth_hash,
             "ambiente": hardware(),
             "avaliacao": evaluate_results(results, gold, authorized),
             "desempenho": summarize_run(run, elapsed, len(results) - already),

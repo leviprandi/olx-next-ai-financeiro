@@ -499,7 +499,7 @@ class Investigator:
             )
             if coverage is None:
                 raise ValueError("lacuna fora da cobertura original")
-            ref = tools.gap_reference(coverage)
+            ref = tools.gap_reference(coverage, issue)
             args = GapArgs(hypothesis_ref=ref)
         elif isinstance(args, PaymentSearchArgs) and args.supplier_ref:
             ref = state.supplier_refs[args.supplier_ref]

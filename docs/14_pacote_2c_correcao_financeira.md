@@ -208,10 +208,40 @@ reconhecimento genérico e exclusão. A política ratificada está nas
   aliases ainda exigem medição privada. A equivalência de históricos após
   perda de identidade significa que um envio com T3 pode estar incorreto.
 
+## Integridade das evidências PI-04
+
+O primeiro candidato PI-04, `f0c1bf7210dd9448e07209e9bee0953c3eacc6b4`,
+foi reprovado. Sua referência e as versões acima compõem o histórico.
+
+- Ingestão **5**, esquema **4**, consulta **5.0**, entrada **pi04-evidencias**.
+  Reconstruir em novo destino. O esquema protege a abertura do snapshot
+  anterior pelo código atual e as versões invalidam medições e checkpoints antigos.
+- Campos de protocolo e CNPJ com dano periférico preservam os rastros nas
+  famílias reconhecidas pelo layout. Um rastro de protocolo pode conter o
+  marcador, quatro dígitos de ano e uma sequência parcial, com separadores
+  ASCII de espaço, ponto, sublinhado, barra e hífen. Nenhuma pista assume a
+  autoridade de um fato. Colunas desconhecidas têm indício apenas com token
+  integral. Metadados reconhecidos são preservados com sua proveniência.
+- Valores de aliases Excel concorrentes e folhas de protocolo repetidas no
+  XML são preservados. O TXT mantém o corpo original a partir do cabeçalho
+  inválido, dentro do limite de conservação do fragmento. Trechos que excedem
+  o limite continuam registrados como truncados.
+- Uma lacuna contextual tem referência por ocorrência e conserva seu estado
+  de quarentena. Sua delimitação conserva o risco T3 quando admissível. O
+  reprodutor P3-B continua demonstrando históricos indistinguíveis e a
+  possibilidade de envio incorreto em um deles.
+- A consulta obrigatória confirma divergência financeira quando todas as
+  folhas de protocolo duplicadas concordam integralmente e os campos
+  financeiros conhecidos divergem de outra ocorrência. A consulta de lacunas
+  pode resolver a duplicata quando o XML preservado coincide integralmente
+  com uma via verificada após remover apenas a repetição comprovada do
+  protocolo. A resolução vale para aquela fonte. Dados brutos e referências
+  de ocorrências de autorização indeterminada ficam no backend.
+
 ### Roteiro privado após aprovação independente
 
-Execute no kit conferido do hash aprovado. O script existente usa o banco
-financeiro-pi04.db e a pasta pi04 nos caminhos privados informados. Aponte
+Execute no kit conferido do hash aprovado. O script usa o banco
+`financeiro-pi04-evidencias.db` e a pasta `pi04-evidencias` nos caminhos privados informados. Aponte
 OLX_SPLIT para a partição congelada original de 194 grupos e OLX_CASES para as
 interpretações ancoradas dos 120 pedidos de desenvolvimento, no formato de
 evaluation.finance_data. O gate de bloqueio verifica o conjunto completo e
@@ -219,18 +249,29 @@ vincula seus hashes ao snapshot. Se os casos estiverem indisponíveis, o gate
 fica pendente.
 
 ~~~bash
-export OLX_DB="$OLX_P2/financeiro-pi04.db"
 bash scripts/executar_pacote2c.sh conferir
 bash scripts/executar_pacote2c.sh particao
 bash scripts/executar_pacote2c.sh snapshot
 bash scripts/executar_pacote2c.sh preflight
 bash scripts/executar_pacote2c.sh bloqueio
-bash scripts/executar_pacote2c.sh retomar
+bash scripts/executar_pacote2c.sh amostra
+bash scripts/executar_pacote2c.sh projetar
 ~~~
 
-Revise a amostra integrada e a autorização independente. Complete o
-desenvolvimento, congele e execute a reserva apenas se os gates anteriores
-passarem. Resultados a revisar incluem impedimentos efetivos, T3,
+Revise a amostra integrada e a viabilidade de prazo. Preencha localmente os
+arquivos de autorização revisados a partir dos rascunhos de cada fase.
+
+~~~bash
+bash scripts/executar_pacote2c.sh autorizar amostra
+bash scripts/executar_pacote2c.sh desenvolvimento
+bash scripts/executar_pacote2c.sh autorizar desenvolvimento
+bash scripts/executar_pacote2c.sh congelar
+bash scripts/executar_pacote2c.sh reserva
+bash scripts/executar_pacote2c.sh autorizar reserva
+bash scripts/executar_pacote2c.sh projetar
+~~~
+
+Avance entre as fases após conferir os gates. Resultados a revisar incluem impedimentos efetivos, T3,
 identificação, concorrência, erros de autorização, qualidade do
 esclarecimento, tempo e throughput observado. Só compartilhe agregados
 sanitizados. A projeção precisa do throughput medido na intervenção. O lote

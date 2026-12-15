@@ -24,15 +24,18 @@ from olx_finance.contracts.retrieval import (
     PaymentCandidate,
     QueryParameter,
     RetrievalResult,
+    SourceState,
 )
 
 from . import normalize as norm
+from .fragments import xml_duplicate_comparison, xml_protocol_values
 from .linkage import LINK_PAIRS
 from .query import COLUMNS, Range, normalize_clue
-from .store import FinancialStore, decode_occurrence, opaque, packed, snapshot_id
+from .store import FinancialStore, decode_occurrence, opaque, packed, snapshot_id, source_ref
 
-QUERY_VERSION = "4.0"
+QUERY_VERSION = "5.0"
 OCCURRENCE_COLUMNS = "occurrence_id,file_id,position,state,facts"
+DUPLICATE_FIELDS = ("supplier_id", "payment_date", "amount_cents", "cost_center")
 # Parâmetro experimental de geração de hipóteses, com validação privada pendente.
 FUZZY_CUTOFF = 80
 
@@ -223,21 +226,52 @@ def relevant_gaps(db, criteria, target_ids=()):
         ), protocols AS (
             SELECT protocol FROM targets UNION SELECT value FROM json_each(?)
         )
-        SELECT a.occurrence_id,p.protocol FROM fragment_hints h JOIN occurrences a USING (occurrence_id)
+        SELECT a.occurrence_id,p.protocol,a.file_id,a.position,a.state
+        FROM fragment_hints h JOIN occurrences a USING (occurrence_id)
         JOIN protocols p ON p.protocol LIKE h.value || '%' WHERE h.kind='protocol'
         UNION
-        SELECT a.occurrence_id,p.protocol FROM fragment_hints h JOIN occurrences a USING (occurrence_id)
+        SELECT a.occurrence_id,p.protocol,a.file_id,a.position,a.state
+        FROM fragment_hints h JOIN occurrences a USING (occurrence_id)
         JOIN targets p ON p.supplier_id=h.value
             AND (p.payment_date=a.payment_date OR p.amount_cents=a.amount_cents)
         WHERE h.kind='tax_id'""",
         (match_targets, packed(protocol.values if protocol else ())),
     ).fetchall()
-    # Lacuna sem delimitação permanece impeditiva. Trechos delimitados só podem
-    # receber T3 no verificador e nunca são eliminados pela aparência do conteúdo.
+    # A lacuna sem fronteira permanece impeditiva. Um registro XML v2
+    # autônomo, com protocolo comprovadamente vazio e data/valor validados no
+    # elemento de abertura, tem alcance avaliável pelas duas regras da PI-04.
     segments = db.execute(
-        "SELECT occurrence_id FROM occurrences WHERE parsing IN ('gap','truncated') "
-        "AND relevance!='nao_financeiro' AND (bounded=0 OR protocol IS NULL)"
+        """SELECT occurrence_id FROM occurrences
+           WHERE (parsing IN ('gap','truncated') AND relevance!='nao_financeiro'
+                  AND (bounded=0 OR protocol IS NULL))
+              OR (protocol IS NULL AND layout IN ('xml_v1','xml_v2')
+                  AND json_extract(facts,'$.protocol.original')='estrutura XML não mapeada')"""
     ).fetchall()
+    material_ids = {ident for ident, _ in rows} | {entry[0] for entry in traces}
+    contextual = {}
+    if target_ids and (
+        protocol or any(c.column in ("payment_date", "amount_cents") for c in others)
+    ):
+        contextual = {
+            ident: source_ref(file_id, position, SourceState(state))
+            for ident, file_id, position, state in db.execute(
+                """WITH targets AS MATERIALIZED (
+                    SELECT payment_date,amount_cents FROM occurrences
+                    WHERE protocol IS NOT NULL AND candidate_id IN (SELECT value FROM json_each(?))
+                )
+                SELECT a.occurrence_id,a.file_id,a.position,a.state FROM occurrences a
+                WHERE a.parsing='gap' AND a.bounded=1 AND a.protocol IS NULL
+                AND a.candidate_id IS NOT NULL AND a.layout='xml_v2'
+                AND a.occurrence_id NOT IN (SELECT value FROM json_each(?))
+                AND EXISTS (SELECT 1 FROM targets)
+                AND NOT EXISTS (
+                    SELECT 1 FROM targets p
+                    WHERE p.payment_date IS NULL OR p.amount_cents IS NULL
+                    OR p.payment_date=a.payment_date OR p.amount_cents=a.amount_cents
+                )""",
+                (match_targets, packed(sorted(material_ids))),
+            )
+        }
     issue_rows = db.execute(
         "SELECT i.payload FROM issues i JOIN sources s ON s.file_id=i.file_id "
         "WHERE i.occurrence_id IS NULL AND s.kind!='catalog'"
@@ -245,15 +279,20 @@ def relevant_gaps(db, criteria, target_ids=()):
     issues = [DataIssue.model_validate_json(row[0]) for row in issue_rows]
     # A lacuna de rastro fica solta mesmo se outros campos refutarem a
     # correspondência literal. Seu escopo indica hipótese, jamais identidade.
-    issues.extend(
+    trace_issues = tuple(
         DataIssue(
             issue_id=opaque("is", ident, "rastro_identidade", protocol),
             kind=IssueKind.UNPARSED_FRAGMENT,
+            source=source_ref(file_id, position, SourceState(state)),
             scope=f"vinculo:{protocol}",
             affected_fields=("protocol",),
         )
-        for ident, protocol in traces
+        for ident, protocol, file_id, position, state in traces
     )
+    issues.extend(trace_issues)
+    for issue in trace_issues:
+        if proof := verify_xml_duplicate(db, issue):
+            issues.append(proof)
     occurrence_ids = {ident for ident, _ in rows if ident}
     auxiliary = {candidate for _, candidate in rows if candidate}
     if db.execute(
@@ -266,7 +305,83 @@ def relevant_gaps(db, criteria, target_ids=()):
                 scope="ocorrencias_auxiliares_preservadas_sem_vinculo_material",
             )
         )
-    return occurrence_ids | {ident for (ident,) in segments}, auxiliary, issues
+    issues.extend(
+        DataIssue(
+            issue_id=opaque("is", snapshot_id(db), ident, "lacuna_contextual"),
+            kind=IssueKind.HISTORICAL_UNCERTAINTY,
+            source=ref,
+            scope="lacunas_delimitadas_com_data_e_valor_incompativeis",
+            affected_fields=("payment_date", "amount_cents"),
+        )
+        for ident, ref in sorted(contextual.items())
+    )
+    return (
+        occurrence_ids | ({ident for (ident,) in segments} - contextual.keys()),
+        auxiliary,
+        issues,
+    )
+
+
+def verify_xml_duplicate(db, issue, *, investigate=False):
+    """Confronta protocolos integrais das folhas de origem, sem validar por rastro."""
+    if issue.source is None or not (issue.scope or "").startswith("vinculo:"):
+        return None
+    protocol = issue.scope.removeprefix("vinculo:")
+    fields = ",".join(DUPLICATE_FIELDS)
+    row = db.execute(
+        f"""SELECT json_extract(facts,'$.protocol.original'),{fields},
+                   copy_number,json_extract(raw,'$.xml_origem')
+            FROM occurrences WHERE file_id=? AND position=? AND layout='xml_v1'
+              AND parsing IN ('intact','recovered')
+              AND json_extract(facts,'$.protocol.quality')='parse_failed'""",
+        (issue.source.file_id, issue.source.position),
+    ).fetchone()
+    if row is None:
+        return None
+    values = xml_protocol_values(row[0])
+    try:
+        if not values or {norm.protocol(value) for value in values} != {protocol}:
+            return None
+    except ValueError:
+        return None
+    peers = db.execute(
+        f"""SELECT {fields},copy_number,json_extract(raw,'$.xml_origem'),state
+            FROM occurrences WHERE protocol=?""",
+        (protocol,),
+    ).fetchall()
+    conflicts = {
+        field
+        for peer in peers
+        for field, fact, other in zip(DUPLICATE_FIELDS, row[1:], peer)
+        if fact is not None and other is not None and fact != other
+    }
+    if conflicts:
+        return DataIssue(
+            issue_id=opaque("is", issue.issue_id, "conflito_confirmado"),
+            kind=IssueKind.MATERIAL_CONFLICT,
+            source=issue.source,
+            scope=f"protocolo:{protocol}",
+            affected_fields=tuple(sorted(conflicts)),
+        )
+    if not investigate or None in row[1:6]:
+        return None
+    # O registro deve repetir uma via íntegra em todos os campos preservados.
+    # Concordância só nos campos pesquisáveis não descarta outra via ou conteúdo.
+    comparison = xml_duplicate_comparison(row[6], protocol)
+    if comparison is None or not any(
+        peer[:5] == row[1:6]
+        and peer[6] in (SourceState.INTACT, SourceState.RECOVERED_VALIDATED)
+        and xml_duplicate_comparison(peer[5], protocol) == comparison
+        for peer in peers
+    ):
+        return None
+    return DataIssue(
+        issue_id=opaque("is", issue.issue_id, "duplicata_confirmada"),
+        kind=IssueKind.VERIFIED_DUPLICATE,
+        source=issue.source,
+        scope=f"protocolo:{protocol}",
+        affected_fields=("protocol",),
+    )
 
 
 def hydrate(db, candidates, gap_ids):

@@ -12,7 +12,13 @@ from olx_finance.data.catalog import department as department_key
 from olx_finance.data.linkage import material_link
 
 from .directory import OrgDirectory, PolicyConfig, normalize_center
-from .verifier import DeterministicVerifier, VerificationError, _Defect, select_via
+from .verifier import (
+    DeterministicVerifier,
+    VerificationError,
+    _Defect,
+    select_via,
+    verified_duplicate_sources,
+)
 
 
 class CandidateAuthorizer:
@@ -71,7 +77,11 @@ class CandidateAuthorizer:
 
 def _open_center(candidate, center, retrieval):
     """Um vínculo material com centro desconhecido ou divergente limita também o Gate 1."""
-    if any(issue.scope == f"vinculo:{candidate.protocol}" for issue in retrieval.issues):
+    duplicates = verified_duplicate_sources(retrieval, candidate.protocol)
+    if any(
+        issue.scope == f"vinculo:{candidate.protocol}" and issue.source not in duplicates
+        for issue in retrieval.issues
+    ):
         return True
     if any(
         item.cost_center.quality

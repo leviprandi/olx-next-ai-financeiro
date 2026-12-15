@@ -14,7 +14,7 @@ from openpyxl.utils.datetime import WINDOWS_EPOCH
 
 from . import normalize as norm
 from .normalize import ExcelNumber, Observed, Unreadable, serial_date
-from .parsers import HEADINGS, Record, gap
+from .parsers import HEADINGS, OTHER_LABELS, Record, gap
 
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 MAX_EXPANDED = 128 * 1024 * 1024
@@ -150,29 +150,6 @@ def cell_value(cell, evidence: CellEvidence, key: str) -> str | None:
     return raw if raw is not None else value
 
 
-# Rótulos não financeiros conhecidos: não criam incerteza sobre campos críticos ausentes.
-OTHER_LABELS = frozenset(
-    {
-        "vencimento",
-        "data vencimento",
-        "data de vencimento",
-        "dt vencimento",
-        "descricao",
-        "obs",
-        "observacao",
-        "observacoes",
-        "historico",
-        "banco",
-        "agencia",
-        "status",
-        "situacao",
-        "autenticacao",
-        "codigo autenticacao",
-        "item",
-        "seq",
-        "sequencia",
-    }
-)
 CRITICAL = ("protocol", "date", "amount", "tax_id", "center", "copy")
 TOTAL = frozenset(("total", "totais", "subtotal", "soma"))
 
@@ -191,14 +168,9 @@ def worksheet_headings(row) -> list[str | None] | None:
     return None
 
 
-def unassigned_fields(columns, header, rows):
+def unassigned_fields(columns, metadata, header, rows):
     """Sem papel demonstrado para uma coluna ocupada, ausência não é comprovada."""
-    known = {i for i, key in enumerate(columns) if key is not None}
-    known.update(
-        i
-        for i, cell in enumerate(header)
-        if isinstance(cell.value, str) and norm.name(cell.value) in OTHER_LABELS
-    )
+    known = {i for i, key in enumerate(columns) if key is not None} | metadata
     uncertain = any(
         cell.value is not None and i not in known
         for row in (header, *(row for _, row in rows))
@@ -278,9 +250,21 @@ def excel(data: bytes) -> Iterator[Record]:
                     "xlsx",
                     "linha_antes_do_cabecalho",
                     fragment=joined(row),
+                    fields={
+                        f"coluna:{index}": cell_value(cell, numbers, "")
+                        for index, cell in enumerate(row, 1)
+                        if cell.value is not None
+                    },
                 )
         for header_row, header, labels, body in blocks:
-            uncertain = unassigned_fields(labels, header, body)
+            metadata = {
+                i
+                for i, cell in enumerate(header)
+                if isinstance(cell.value, str)
+                and cell.data_type != "f"
+                and norm.name(cell.value) in OTHER_LABELS
+            }
+            uncertain = unassigned_fields(labels, metadata, header, body)
             columns = list(labels)
             for number, row in body:
                 position = f"{prefix}/linha:{number}"
@@ -296,14 +280,18 @@ def excel(data: bytes) -> Iterator[Record]:
                         relevance="nao_financeiro",
                     )
                     continue
-                collected: dict[str, list[str | None]] = {}
+                collected: dict[str, list[tuple[int, str | None]]] = {}
                 for index, key in enumerate(columns):
                     if key:
                         collected.setdefault(key, []).append(
-                            cell_value(row[index], numbers, key) if index < len(row) else None
+                            (
+                                index,
+                                cell_value(row[index], numbers, key) if index < len(row) else None,
+                            )
                         )
                 values = {}
-                for key, found in collected.items():
+                for key, cells in collected.items():
+                    found = [value for _, value in cells]
                     if len(found) == 1:
                         values[key] = found[0]
                         continue
@@ -315,8 +303,15 @@ def excel(data: bytes) -> Iterator[Record]:
                         values[key] = found[0]
                     else:
                         values[key] = Unreadable("cabecalhos_concorrentes")
+                        values.update(
+                            {f"campo:{key}:coluna:{index + 1}": value for index, value in cells}
+                        )
                 extras = {
-                    f"coluna:{index + 1}": cell_value(cell, numbers, "")
+                    (
+                        f"metadado:coluna:{index + 1}"
+                        if index in metadata
+                        else f"coluna:{index + 1}"
+                    ): cell_value(cell, numbers, "")
                     for index, cell in enumerate(row)
                     if cell.value is not None and (index >= len(columns) or not columns[index])
                 }

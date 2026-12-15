@@ -31,8 +31,8 @@ from .catalog import catalog, requester_context
 from .parsers import Record, gap, txt, xml
 from .workbook import excel
 
-SCHEMA_VERSION = 3
-INGESTION_VERSION = "4"
+SCHEMA_VERSION = 4
+INGESTION_VERSION = "5"
 MAX_FILE = 96 * 1024 * 1024
 PARSERS = {".xml": xml, ".txt": txt, ".xlsx": excel}
 DIRECTORIES = {"xml": ".xml", "txt": ".txt", "excel": ".xlsx"}
@@ -291,11 +291,19 @@ def add_record(
     protocol = fields["protocol"].value
     candidate = None
     reason = record.reason
-    if protocol or state != SourceState.QUARANTINED:
+    contextual_gap = (
+        record.state == "gap"
+        and record.bounded
+        and record.layout == "xml_v2"
+        and fields["protocol"].quality == Quality.ORIGINAL_EMPTY
+        and fields["payment_date"].quality == Quality.PRESENT
+        and fields["amount_cents"].quality == Quality.PRESENT
+    )
+    if protocol or state != SourceState.QUARANTINED or contextual_gap:
         candidate = opaque("pg", protocol) if protocol else opaque("aux", occurrence_id)
         db.execute("INSERT OR IGNORE INTO payments VALUES (?,?)", (candidate, protocol))
         if protocol is None:
-            reason = "protocolo_nao_verificado"
+            reason = reason or "protocolo_nao_verificado"
             state = SourceState.QUARANTINED
     gapped = record.state in ("gap", "truncated")
     bounded = record.bounded or not gapped
@@ -331,22 +339,26 @@ def add_record(
     )
     # Só há rastros nos campos de identidade definidos pelo parser, e seu uso
     # é sempre positivo, mesmo quando outro valor parece um identificador.
-    db.executemany(
-        "INSERT INTO fragment_hints VALUES (?,?,?)",
-        (
-            (occurrence_id, kind, value)
-            for kind, value in fragments.identity_traces(
-                fields["protocol"].original if not protocol else None,
-                fields["supplier_id"].original if not fields["supplier_id"].value else None,
-            )
-        ),
+    traces = set(
+        fragments.identity_traces(
+            fields["protocol"].original if not protocol else None,
+            fields["supplier_id"].original if not fields["supplier_id"].value else None,
+            xml_duplicate=(
+                record.layout == "xml_v1" and fields["protocol"].quality == Quality.PARSE_FAILED
+            ),
+        )
     )
+    for key, value in raw.items():
+        if isinstance(value, str) and not isinstance(value, norm.Unreadable):
+            if key.startswith("campo:protocol:coluna:"):
+                traces.update(fragments.identity_traces(value, None))
+            elif key.startswith("campo:tax_id:coluna:"):
+                traces.update(fragments.identity_traces(None, value))
     if (
-        record.layout == "xlsx"
+        (record.layout == "xlsx" or record.layout.startswith("txt_semicolon:"))
         and not protocol
         and fields["protocol"].quality == Quality.PARSE_FAILED
     ):
-        possible = set()
         for key, value in raw.items():
             if (
                 key.startswith("coluna:")
@@ -354,13 +366,13 @@ def add_record(
                 and not isinstance(value, norm.Unreadable)
             ):
                 try:
-                    possible.add(norm.protocol(value))
+                    traces.add(("protocol", norm.protocol(value)))
                 except ValueError:
                     pass
-        db.executemany(
-            "INSERT OR IGNORE INTO fragment_hints VALUES (?,?,?)",
-            ((occurrence_id, "protocol", item) for item in sorted(possible)),
-        )
+    db.executemany(
+        "INSERT INTO fragment_hints VALUES (?,?,?)",
+        ((occurrence_id, kind, value) for kind, value in sorted(traces)),
+    )
     ref = source_ref(file_id, record.position, state)
     if record.reason:
         add_issue(

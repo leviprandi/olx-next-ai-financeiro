@@ -8,8 +8,8 @@ code=$(cd "$(dirname "$0")/.." && pwd -P)
 cd "$code"
 mode=${1:-retomar}
 case "$mode" in
-  conferir|particao|snapshot|preflight|bloqueio|retomar|congelar|reserva|medir|autorizar|projetar) ;;
-  *) fail "Use conferir, particao, snapshot, preflight, bloqueio, retomar, autorizar, congelar, reserva, medir ou projetar." ;;
+  conferir|particao|snapshot|preflight|bloqueio|retomar|amostra|desenvolvimento|congelar|reserva|medir|autorizar|projetar) ;;
+  *) fail "Use conferir, particao, snapshot, preflight, bloqueio, amostra, desenvolvimento, autorizar, congelar, reserva, medir ou projetar." ;;
 esac
 
 : "${OLX_BASE:?Informe a base extraída na conta pessoal.}"
@@ -23,14 +23,14 @@ local_path() {
 }
 local_path "$base"
 local_path "$previous"
-run="$previous/pi04"
+run="$previous/pi04-evidencias"
 case "$run/" in "$base/"*) fail "A execução deve ficar fora dos originais." ;; esac
 [[ ! -L $run ]] || fail "O diretório de execução deve ser local e direto."
 mkdir -p "$run/relatorios-revisar"
 chmod 700 "$run" "$run/relatorios-revisar"
 reports="$run/relatorios-revisar"
 old_db=${OLX_OLD_DB:-"$previous/financeiro-p2.db"}
-db=${OLX_DB:-"$previous/financeiro-pi04.db"}
+db=${OLX_DB:-"$previous/financeiro-pi04-evidencias.db"}
 gold=${OLX_GOLD:-"$base/treino/respostas_treino.csv"}
 split=${OLX_SPLIT:-"$run/split"}
 if [[ -z ${OLX_SPLIT:-} ]]; then
@@ -174,6 +174,35 @@ review_sheet() {
   fi
 }
 
+check_reviewed_phase() {
+  local phase=$1
+  [[ -f $reports/$phase-autorizacao-revisada.json ]] ||
+    fail "Conclua a revisão independente da autorização de $phase com autorizar."
+  p2 python - "$reports/$phase-autorizacao-revisada.json" "$run/$phase.db" \
+    "$run/autorizacoes-$phase.csv" <<'PY'
+import hashlib
+import json
+import sqlite3
+import sys
+from contextlib import closing
+from pathlib import Path
+
+report, checkpoint, auth = map(Path, sys.argv[1:])
+with report.open() as handle:
+    checked = json.load(handle)
+with closing(sqlite3.connect(checkpoint.as_uri() + "?mode=ro", uri=True)) as db:
+    current = db.execute("SELECT value FROM run_meta WHERE key='config'").fetchone()
+if (
+    current != (checked["configuracao_execucao"],)
+    or hashlib.sha256(auth.read_bytes()).hexdigest() != checked["sha256_autorizacoes"]
+):
+    raise SystemExit("Revisão de autorização divergente do checkpoint ou do CSV atual.")
+envios = checked["avaliacao"]["envios"]
+if envios["envios"] != envios["envios_autorizacao_permitida"]:
+    raise SystemExit("Envio sem autorização independente confirmada. Interrompa.")
+PY
+}
+
 case "$mode" in
   conferir)
     # 1. Kit, ambiente e hashes: o SHA-256 do tar já foi conferido na extração.
@@ -185,7 +214,7 @@ from olx_finance.data.store import INGESTION_VERSION, SCHEMA_VERSION
 from olx_finance.data.retrieval import QUERY_VERSION
 from evaluation.pacote2 import INPUT_REVISION
 
-if (INGESTION_VERSION, SCHEMA_VERSION, QUERY_VERSION, INPUT_REVISION) != ("4", 3, "4.0", "pi04"):
+if (INGESTION_VERSION, SCHEMA_VERSION, QUERY_VERSION, INPUT_REVISION) != ("5", 4, "5.0", "pi04-evidencias"):
     raise SystemExit("Versões do kit divergentes da intervenção PI-04.")
 print(f"sqlite {sqlite3.sqlite_version}; python {sys.version.split()[0]}; versões PI-04 conferidas")
 PY
@@ -225,19 +254,28 @@ PY
     check_blockage
     ;;
   projetar)
-    # 13. Projeção do processamento oficial a partir da medição dedicada, sem executar os 7.800.
-    [[ -f $reports/desempenho.json ]] || fail "Execute medir antes de projetar."
-    p2 python - "$reports/desempenho.json" "$reports/projecao-oficial.json" <<'PY'
+    # Usa a medição integrada existente, sem executar os 7.800.
+    measured="$reports/desempenho.json"
+    if [[ ! -f $measured ]]; then measured="$reports/desenvolvimento.json"; fi
+    if [[ ! -f $measured ]]; then measured="$reports/amostra.json"; fi
+    [[ -f $measured ]] || fail "Sem medição integrada para projetar."
+    p2 python - "$measured" "$reports/projecao-oficial.json" <<'PY'
 import json
 import sys
 
-report = json.load(open(sys.argv[1]))
+with open(sys.argv[1]) as handle:
+    report = json.load(handle)["desempenho"]
 rate = report.get("pedidos_s_nesta_invocacao")
+if not rate:
+    raise SystemExit("Vazão de execução indisponível. Não há projeção verificável.")
 total = 7800
+hours = total / rate / 3600
 projection = {
     "pedidos_oficiais": total,
     "pedidos_s_medidos": rate,
-    "horas_estimadas_serial": (total / rate / 3600) if rate else None,
+    "pedidos_medidos": report.get("processados_nesta_invocacao"),
+    "horas_estimadas_serial": hours,
+    "horas_com_margem_de_20_pct_e_uma_hora_de_validacao": hours * 1.2 + 1,
     "p95_s_pipeline": report.get("p95_s_pipeline"),
     "natureza": "estimativa_linear_a_partir_da_medicao_dedicada",
 }
@@ -245,37 +283,27 @@ json.dump(projection, open(sys.argv[2], "w"), indent=2)
 print(json.dumps(projection))
 PY
     ;;
-  retomar)
+  retomar|amostra)
     check_blockage
     [[ ! -f $config ]] || fail "Configuração congelada. Use a operação da fase correspondente."
     save preflight preflight || fail "Consulte os bloqueios no agregado preflight.json."
     save reconciliacao cli reconciliar
-    if ! save particao cli preparar-particao --gold "$gold" --split "$split" --labels "$labels" --groups "$groups"; then
-      if [[ ! -e $groups && ! -e $labels && ! -e $split ]]; then
-        p2 python - "$gold" "$groups" <<'PY'
-import csv
-import sys
-from pathlib import Path
-from evaluation.pacote2 import read_gold
-from evaluation.private_run import external_path
-
-with external_path(Path(sys.argv[2])).open("x", encoding="utf-8", newline="") as handle:
-    writer = csv.writer(handle)
-    writer.writerow(("Id_pedido", "grupo"))
-    writer.writerows((key, "") for key in sorted(read_gold(external_path(Path(sys.argv[1])))))
-PY
-        printf '%s\n' "Preencha os grupos revisados em $groups ou indique rótulos já agrupados."
-      fi
-      fail "Partição pendente. Revise particao.json e repita retomar."
-    fi
+    [[ -f $split/concluido.json ]] || fail "Partição congelada ausente."
+    save particao cli preparar-particao --gold "$gold" --split "$split" --labels "$labels" --groups "$groups"
     start_ollama
     [[ -f $reports/amostra.json ]] || save amostra evaluate amostra "$run/amostra.db"
-    [[ -f $reports/desenvolvimento.json ]] || save desenvolvimento evaluate desenvolvimento "$run/desenvolvimento.db"
     review_sheet amostra
+    ;;
+  desenvolvimento)
+    check_reviewed_phase amostra
+    [[ ! -f $config ]] || fail "Configuração já congelada."
+    start_ollama
+    [[ -f $reports/desenvolvimento.json ]] || save desenvolvimento evaluate desenvolvimento "$run/desenvolvimento.db"
     review_sheet desenvolvimento
     ;;
   congelar)
     [[ -f $reports/desenvolvimento.json ]] || fail "Conclua e revise o desenvolvimento."
+    check_reviewed_phase desenvolvimento
     start_ollama
     save congelamento-configuracao evaluate desenvolvimento "$run/desenvolvimento.db" --freeze
     ;;
