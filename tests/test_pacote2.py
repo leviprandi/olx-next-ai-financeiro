@@ -319,7 +319,9 @@ def test_private_evaluation_entrypoint_reports_minimized_results(snapshot, monke
     )
     gold = tmp_path / "gold.csv"
     gold.write_text(
-        ",".join(pacote2.GOLD_HEADER) + f"\nSYN-0,enviar,{P1},misto.xml,rotulo sintetico\n"
+        ",".join(pacote2.GOLD_HEADER)
+        + f"\nSYN-0,enviar,{P1},misto.xml,rotulo sintetico\n"
+        + "".join(f"SYN-{i},escalar,,,\n" for i in range(1, 200))
     )
     reply = json.dumps({"i": "comprovante", "m": [{"f": "protocolo", "l": P1}]})
     monkeypatch.setattr(pacote2, "OllamaBackend", lambda _: ScriptedBackend([reply]))

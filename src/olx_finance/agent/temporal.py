@@ -10,6 +10,9 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
+from olx_finance.contracts.request import SAO_PAULO
+from olx_finance.data.query import contextual_civil_date
+
 MONTHS = {
     "janeiro": 1,
     "fevereiro": 2,
@@ -63,10 +66,10 @@ def _safe(year: int, month: int, day: int) -> date | None:
 
 
 def _contextual_year(month: int, day: int, reference: date) -> date | None:
-    candidate = _safe(reference.year, month, day)
-    if candidate is not None and candidate > reference:
-        return _safe(reference.year - 1, month, day)
-    return candidate
+    try:
+        return contextual_civil_date(month, day, reference)
+    except ValueError:
+        return None
 
 
 def _month_window(year: int, month: int) -> DateWindow:
@@ -97,8 +100,10 @@ def _first_word(text: str) -> str:
 
 def resolve_date(literal: str, reference_at: datetime) -> DateWindow | None:
     """Resolve a expressão no fuso de São Paulo, conforme o instante do pedido."""
+    if reference_at.utcoffset() is None:
+        return None
     text = fold(literal).strip(" .,;")
-    today = reference_at.date()
+    today = reference_at.astimezone(SAO_PAULO).date()
     if text == "hoje":
         return DateWindow(today, today)
     if text == "ontem":

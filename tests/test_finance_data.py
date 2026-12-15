@@ -352,7 +352,7 @@ def test_date_precision_other_and_invalid_coverage(store):
         ).date(),
     ) == Range(date(2026, 8, 31), date(2026, 9, 6))
     assert date_range("fevereiro", date(2028, 6, 1)) == Range(date(2028, 2, 1), date(2028, 2, 29))
-    assert date_range("8/9", date(2027, 1, 1)) == Range(date(2027, 9, 8), date(2027, 9, 8))
+    assert date_range("8/9", date(2027, 1, 1)) == Range(date(2026, 9, 8), date(2026, 9, 8))
     assert amount_range("15,4 mil", Precision.APPROXIMATE) == Range(1535000, 1545000)
     retrieval = SQLiteRetrieval(store)
     result = retrieval.retrieve(*search(clue(Clue.DATE, "algum dia próximo", Precision.RELATIVE)))
@@ -416,12 +416,10 @@ def test_catalog_and_channels(store):
     )
     assert message.requester.department_id == "tecnologia"
     assert message.request_id == "e-1"
-    with pytest.raises(ValueError, match="fuso"):
-        list(
-            csv_requests(
-                b"id,email,timestamp,texto\nx,um@example.test,2026-09-14T01:00:00,x", store
-            )
-        )
+    naive = next(
+        csv_requests(b"id,email,timestamp,texto\nx,um@example.test,2026-09-14T01:00:00,x", store)
+    )
+    assert naive.requester.reference_at.isoformat() == "2026-09-14T01:00:00-03:00"
 
 
 def test_financial_tools_context_and_references(store):

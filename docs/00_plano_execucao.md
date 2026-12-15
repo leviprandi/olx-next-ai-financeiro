@@ -94,3 +94,12 @@ relevância das lacunas e a preservação de concorrentes. A conferência dos
 layouts reais, a execução do diagnóstico em desenvolvimento e a validação
 integrada de IDP-06 seguem nas respectivas janelas autorizadas.
 [Interfaces, evidências e comandos privados](09_pacote_1a_dados.md).
+
+## Pacote 2B — Aprovação da rodada corretiva
+
+Em 14/12/2026, o candidato aprovou integralmente a missão corretiva e os
+commits locais. A base técnica é o Pacote 2 em `9a2b9af`. A missão cobre
+compatibilidade estrutural, diagnóstico prévio, reutilização condicional do
+snapshot e retomada privada. O [roteiro 2B](12_pacote_2b_retomada.md) registra
+a inspeção, o procedimento e os gates. Pacote 3 bloqueado até conclusão e
+aprovação expressa da validação privada. E02 permanece suspenso.

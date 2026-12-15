@@ -33,13 +33,26 @@ def month_range(year: int, month: int) -> Range:
     return Range(date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1]))
 
 
+def contextual_civil_date(month: int, day: int, reference: date) -> date:
+    """Dia/mês sem ano segue o contexto de um comprovante de pagamento passado."""
+    candidate = date(reference.year, month, day)
+    if candidate > reference:
+        return candidate.replace(year=reference.year - 1)
+    return candidate
+
+
 def date_range(literal: str, reference: date) -> Range:
     text = literal.strip()
     plain = norm.name(text)
-    if plain in ("semana passada", "na semana passada", "semana anterior"):
+    if plain in ("semana passada", "na semana passada", "a semana passada", "semana anterior"):
         monday = reference - timedelta(days=reference.weekday() + 7)
         return Range(monday, monday + timedelta(days=6))
-    if plain in ("mes passado", "no mes passado", "mes anterior"):
+    if plain in ("nessa semana", "nesta semana", "essa semana", "esta semana"):
+        monday = reference - timedelta(days=reference.weekday())
+        return Range(monday, monday + timedelta(days=6))
+    if plain in ("neste mes", "nesse mes", "este mes", "esse mes"):
+        return month_range(reference.year, reference.month)
+    if plain in ("mes passado", "no mes passado", "o mes passado", "mes anterior"):
         last = reference.replace(day=1) - timedelta(days=1)
         return month_range(last.year, last.month)
     relative = {"hoje": 0, "ontem": 1, "anteontem": 2}
@@ -47,19 +60,26 @@ def date_range(literal: str, reference: date) -> Range:
         day = reference - timedelta(days=relative[plain])
         return Range(day, day)
     if match := re.fullmatch(r"(\d{1,2})/(\d{1,2})", text):
-        day = date(reference.year, int(match[2]), int(match[1]))
+        day = contextual_civil_date(int(match[2]), int(match[1]), reference)
         return Range(day, day)
     if match := re.fullmatch(r"(\d{1,2})/(\d{4})", text):
         return month_range(int(match[2]), int(match[1]))
     if match := re.fullmatch(r"(\d{4})-(\d{2})", text):
         return month_range(int(match[1]), int(match[2]))
-    if match := re.fullmatch(r"(?:em )?(\d{1,2} de )?([a-z]+)(?: de (\d{4}))?", plain):
+    if match := re.fullmatch(r"(?:(?:em|mes de) )?(\d{1,2} de )?([a-z]+)(?: de (\d{4}))?", plain):
         if match[2] in MONTHS:
             month = MONTHS.index(match[2]) + 1
             year = int(match[3]) if match[3] else reference.year
             if match[1]:
-                day = date(year, month, int(match[1].split()[0]))
+                number = int(match[1].split()[0])
+                day = (
+                    date(year, month, number)
+                    if match[3]
+                    else contextual_civil_date(month, number, reference)
+                )
                 return Range(day, day)
+            if not match[3] and month > reference.month:
+                year -= 1
             return month_range(year, month)
     if match := re.fullmatch(r"(?:de |entre )?(.+?)\s+(?:a|ate|até|e)\s+(.+)", text, re.I):
         start = date_range(match[1], reference).lower

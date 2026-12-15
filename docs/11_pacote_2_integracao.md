@@ -244,3 +244,8 @@ uv run --locked --offline python -m evaluation.pacote2_synthetic operacional \
 uv run --locked --offline python -m evaluation.pacote2_synthetic confirmacao \
   --port 11437 --model "$modelo_local" --digest "$digest_local"
 ```
+
+## Continuidade
+
+A rodada corretiva autorizada tem [roteiro próprio](12_pacote_2b_retomada.md).
+Use os comandos do Pacote 2B para a retomada privada com a versão corrigida.

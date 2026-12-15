@@ -30,7 +30,7 @@ from . import normalize as norm
 from .query import COLUMNS, Range, normalize_clue
 from .store import FinancialStore, decode_occurrence, opaque, packed, snapshot_id
 
-QUERY_VERSION = "2.0"
+QUERY_VERSION = "2.1"
 OCCURRENCE_COLUMNS = "occurrence_id,file_id,position,state,facts"
 # Parâmetro experimental de geração de hipóteses, com validação privada pendente.
 FUZZY_CUTOFF = 80

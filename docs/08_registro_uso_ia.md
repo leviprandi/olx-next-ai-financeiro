@@ -96,3 +96,14 @@ correção. Os resultados observados e as limitações estão no
 [relatório do Pacote 2](11_pacote_2_integracao.md). As execuções privadas
 continuam reservadas ao candidato. Não houve acesso a originais nem gastos
 adicionais.
+
+## 14/12/2026 — Autorização e execução sintética do Pacote 2B
+
+O candidato aprovou integralmente a missão corretiva, a branch independente
+e os commits locais derivados do Pacote 2. Informou à DEV apenas o diagnóstico
+sanitizado da falha de referência sem fuso no CSV. Codex confrontou os layouts
+disponíveis com os adaptadores e reuniu regressões e comandos no
+[roteiro 2B](12_pacote_2b_retomada.md). A preparação e os testes usam arquivos
+sintéticos. A validação dos dados e a conferência independente das
+autorizações cabem ao candidato na conta pessoal. Pacote 3 e E02 seguem
+bloqueados no escopo desta missão.
