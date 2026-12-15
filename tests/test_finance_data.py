@@ -303,7 +303,7 @@ def test_unknown_gap_and_compatible_orphan_never_become_false_uniqueness(dataset
     store = FinancialStore(destination)
     retrieval = SQLiteRetrieval(store)
     result = retrieval.retrieve(*search(clue(Clue.PROTOCOL, P2), clue(Clue.AMOUNT, "150,00")))
-    # PI-04 conserva o auxiliar com dois fatos concordantes, mesmo com CNPJ divergente.
+    # A dupla data/valor mantém o auxiliar em escopo, mesmo com CNPJ divergente.
     orphans = [candidate for candidate in result.candidates if candidate.protocol is None]
     assert len(orphans) == 2
     assert {item.occurrences[0].supplier_id.value for item in orphans} == {TAX, TAX_OTHER}
@@ -314,9 +314,16 @@ def test_unknown_gap_and_compatible_orphan_never_become_false_uniqueness(dataset
     assert {item.protocol for item in result.candidates} == {None, P2}
     selected = set(coverage(result, "lacunas").issue_ids)
     assert any(
-        item.kind == IssueKind.UNPARSED_FRAGMENT and item.issue_id in selected
+        item.kind == IssueKind.INVALID_FIELD
+        and item.issue_id in selected
+        and "protocol" in item.affected_fields
         for item in result.issues
     )
+    with store.read() as db:
+        assert db.execute(
+            """SELECT 1 FROM occurrences o JOIN sources s USING(file_id)
+               WHERE s.path LIKE '%filhos.xml' AND o.parsing='truncated'"""
+        ).fetchone()  # a cauda permanece inventariada, mesmo sem indício deste pedido
     p3 = retrieval.retrieve(*search(clue(Clue.PROTOCOL, P3)))
     conflict = next(item for item in p3.issues if item.kind == IssueKind.MATERIAL_CONFLICT)
     assert set(conflict.affected_fields) == {"supplier_id", "amount_cents"}
@@ -490,12 +497,12 @@ def test_minimized_false_ambiguity_measure(store_with_tail):
         search(clue(Clue.PROTOCOL, P2), clue(Clue.AMOUNT, "150,00")),
     ]
     metrics = measure(store, cases)
-    # Trecho truncado com token não tem escopo exclusivo: continua relevante a ambos (2C, A1).
+    # A cauda com pista de P1 e o auxiliar compatível com P2 são consultados separadamente.
     assert metrics["pedidos_com_lacuna_relevante"] == 2
-    # O campo inválido do terceiro protocolo também entra no contrafactual global.
+    # O campo inválido de outro protocolo fica fora das duas consultas pertinentes.
     assert metrics["pedidos_em_que_escopo_excluiu_lacunas"] == 2
     # O auxiliar de P2 continua no escopo pela dupla data/valor, apesar do CNPJ.
-    assert metrics["lacunas_excluidas_por_pedido_somadas"] == 3
+    assert metrics["lacunas_excluidas_por_pedido_somadas"] == 4
     assert "Aurora" not in json.dumps(metrics)
 
 

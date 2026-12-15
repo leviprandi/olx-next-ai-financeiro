@@ -304,7 +304,10 @@ def test_gate1_never_exposes_unauthorized_summaries_to_model():
     # O candidato negado (SYN-2/CC-OPS-01) jamais aparece nas mensagens ao modelo.
     sent = " ".join(user for _, user in backend.calls)
     assert all(token not in sent for token in ("SYN-2", "CC-OPS-01", "c2", "16000"))
-    assert '"candidate_ref": "c1"' in sent  # só o autorizado, com data e valor
+    assert len(backend.calls) > 1
+    assert all(
+        not json.loads(user)["resumos_autorizados"] for _, user in backend.calls[1:]
+    )  # a lacuna permanece material
 
 
 def test_router_stops_when_decision_grounded_or_budget_exhausted():

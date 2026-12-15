@@ -15,7 +15,6 @@ from olx_finance.data.store import FinancialStore
 from olx_finance.execution.integration import sqlite_pipeline
 from olx_finance.execution.runner import BatchRunner, export_csv
 from olx_finance.execution.store import ConfigurationMismatch, ExecutionStore
-from olx_finance.policy.mode import OperationalMode
 from tests.test_finance_data import HEADER, P1, TAX_OTHER, dataset, line, v1, workbook
 from tests.test_integridade_evidencias import _request
 from tests.test_pacote2c import rebuilt
@@ -56,14 +55,17 @@ def test_perda_de_rastro_nao_remove_impedimento(tmp_path, monkeypatch, layout, r
     processed = sqlite_pipeline(store, ScriptedBackend([])).process(
         request, interpretation=interpreted
     )
-    assert processed.row.acao == Action.ESCALATE
-    evidence = processed.audit.evidence
-    assert evidence["gaps"] and not evidence["residuais_admitidos"]
-    assert any(
-        issue["source"] and "protocol" in issue["affected_fields"] and not issue["scope"]
-        for issue in evidence["issues"]
-        if issue["issue_id"] in evidence["gaps"]
-    )
+    # O caso antigo descartava uma linha sem data/valor/CNPJ em comum
+    # quando a única pista lexical se perdia. O novo contrato aceita o risco
+    # dessa história oculta. Com data/contexto compatível há o caso separado.
+    if recognize:
+        assert processed.row.acao == Action.ESCALATE and processed.audit.evidence["gaps"]
+    elif layout == "xlsx":
+        assert processed.row.acao == Action.SEND
+    else:
+        # TXT/XML da fixture ainda repetem a data do alvo, mas contradizem
+        # fornecedor e valor. Não há mais vínculo observável sem o rastro.
+        assert processed.row.acao == Action.SEND
 
 
 def scenario(name):
@@ -86,7 +88,6 @@ def scenario(name):
     return {}
 
 
-@pytest.mark.parametrize("mode", tuple(OperationalMode))
 @pytest.mark.parametrize(
     ("name", "expected"),
     (
@@ -100,27 +101,19 @@ def scenario(name):
         ("pergunta_util", Action.CLARIFY),
     ),
 )
-def test_matriz_pi_r(tmp_path, name, mode, expected):
+def test_matriz_contextual(tmp_path, name, expected):
     root = dataset.__wrapped__(tmp_path)
     store = rebuilt(root, scenario(name))
     criteria = (DATE, AMOUNT) if name.startswith("duplicata") else (PROTOCOL,)
     request, interpreted = _request(store, *((SUPPLIER,) if name == "pergunta_util" else criteria))
     proposal = json.dumps({"tool": "consultar_lacunas", "args": {"hypothesis_ref": "g1"}})
     backend = ScriptedBackend([proposal, json.dumps({"tool": "encerrar"})])
-    result = sqlite_pipeline(store, backend, mode=mode).process(request, interpretation=interpreted)
-    expected_effective = (
-        Action.ESCALATE
-        if mode == OperationalMode.CONTINGENCY and expected == Action.SEND
-        else expected
-    )
-    assert result.row.acao == expected_effective
+    result = sqlite_pipeline(store, backend).process(request, interpretation=interpreted)
+    assert result.row.acao == expected
     if result.row.acao == Action.SEND:
         assert result.row.Protocolo == P1
         assert result.row.Arquivo == "fixa.txt"
         assert "640,10" in result.row.resposta_rascunho
-    if mode == OperationalMode.CONTINGENCY and expected == Action.SEND:
-        assert result.decision.reason == DecisionReason.OPERATIONAL_RESTRICTION
-        assert not result.row.Protocolo and not result.row.Arquivo
     if name.startswith("duplicata"):
         assert result.audit.tool_calls == ("consultar_lacunas",)
         assert json.loads(backend.calls[0][1])["resumos_autorizados"] == []
@@ -148,13 +141,12 @@ def test_matriz_pi_r(tmp_path, name, mode, expected):
         name == "muitas_indeterminadas"
         and not evidence.get("conflicts")
         and bool(evidence.get("gaps"))
-        and mode == OperationalMode.PRINCIPAL
     )
     print(
         json.dumps(
             {
                 "cenario": name,
-                "modo": mode,
+                "modo": result.audit.mode,
                 "pedidos": 1,
                 "acao": result.row.acao,
                 "envio_esperado": int(expected == Action.SEND),
@@ -162,8 +154,6 @@ def test_matriz_pi_r(tmp_path, name, mode, expected):
                 "envio_correto": int(result.row.acao == expected == Action.SEND),
                 "excecoes_fisicas_observadas": observed,
                 "recuperadas": issue_counts[IssueKind.VERIFIED_DUPLICATE],
-                "delimitadas": issue_counts[IssueKind.HISTORICAL_UNCERTAINTY]
-                + int(name == "delimitado"),
                 "pendentes": len(
                     {
                         (item["source"]["file_id"], item["source"]["position"])
@@ -171,8 +161,7 @@ def test_matriz_pi_r(tmp_path, name, mode, expected):
                         if item["source"] and item["issue_id"] in evidence.get("gaps", ())
                     }
                 ),
-                "admissoes_residuais": len(evidence.get("residuais_admitidos", ())),
-                "pedido_afetado": int(bool(evidence.get("gaps") or evidence.get("residual_ids"))),
+                "pedido_afetado": int(bool(evidence.get("gaps") or evidence.get("conflicts"))),
                 "bloqueio_exclusivo_por_excecao": int(exclusively_blocked),
                 "motivo": result.decision.reason,
                 "motivos_coexistentes": [
@@ -200,25 +189,24 @@ def test_matriz_pi_r(tmp_path, name, mode, expected):
     )
 
 
-def test_ausencia_original_nao_descarta_hipotese_material_de_folha(tmp_path):
+def test_folha_sem_vinculo_observavel_nao_contamina_negocio_de_outra_area(tmp_path):
     orphan = line("", date="25/09/2026", amount="999,00", cc="CC-RH-02")
     store = rebuilt(dataset.__wrapped__(tmp_path), {TXT: HEADER + "\n" + orphan})
     request, interpreted = _request(store, PROTOCOL)
     result = sqlite_pipeline(store, ScriptedBackend([])).process(
         request, interpretation=interpreted
     )
-    assert result.row.acao == Action.ESCALATE
-    assert result.audit.evidence["gaps"] and not result.audit.evidence["residuais_admitidos"]
+    assert result.row.acao == Action.SEND and not result.audit.evidence["gaps"]
 
 
 def test_erro_na_consulta_obrigatoria_escala(tmp_path, monkeypatch):
     store = rebuilt(dataset.__wrapped__(tmp_path), {})
     request, interpreted = _request(store, PROTOCOL)
 
-    def failed_inventory(_db):
+    def failed_observation(_db, _criteria, _ids):
         raise sqlite3.OperationalError("inventario indisponivel")
 
-    monkeypatch.setattr(retrieval, "protocol_gap_inventory", failed_inventory)
+    monkeypatch.setattr(retrieval, "observable_defects", failed_observation)
     result = sqlite_pipeline(store, ScriptedBackend([])).process(
         request, interpretation=interpreted
     )
@@ -228,32 +216,32 @@ def test_erro_na_consulta_obrigatoria_escala(tmp_path, monkeypatch):
     )
 
 
-def test_contingencia_antes_da_preparacao_de_saida_e_retomada(tmp_path, monkeypatch):
+def test_retomada_contextual_recusa_perfis_anteriores(tmp_path, monkeypatch):
     store = rebuilt(dataset.__wrapped__(tmp_path), {})
     request, interpreted = _request(store, PROTOCOL)
-    pipeline = sqlite_pipeline(store, ScriptedBackend([]), mode="contingencia")
-    original_facts = pipeline._facts
-
-    def reject_send(decision, *args):
-        assert decision.action != Action.SEND
-        return original_facts(decision, *args)
-
-    monkeypatch.setattr(pipeline, "_facts", reject_send)
-    config = {"modo_operacional": "contingencia", "snapshot": store.snapshot()}
+    pipeline = sqlite_pipeline(store, ScriptedBackend([]))
+    config = {"modo_operacional": "contextual", "snapshot": store.snapshot()}
     checkpoint = tmp_path / "execucao.db"
     with closing(ExecutionStore(checkpoint, config)) as run:
         run.enqueue([request.request_id])
         run.checkpoint(request.request_id, "interpretacao", interpreted.model_dump_json())
         assert BatchRunner(run, pipeline, lambda _: request).run() == {"concluido": 1}
-        assert run.results()[0].justificativa == DecisionReason.OPERATIONAL_RESTRICTION
-    with pytest.raises(ConfigurationMismatch):
-        ExecutionStore(checkpoint, config | {"modo_operacional": "principal"})
+        assert run.results()[0].acao == Action.SEND
+    for retired in ("principal", "contingencia", "triagem"):
+        with pytest.raises(ValueError, match="modo_nao_disponivel"):
+            ExecutionStore(checkpoint, config | {"modo_operacional": retired})
+        with monkeypatch.context() as patch:
+            patch.setenv("OLX_MODO_OPERACIONAL", retired)
+            with pytest.raises(ValueError, match="modo_nao_disponivel"):
+                sqlite_pipeline(store, ScriptedBackend([]))
+    with pytest.raises(ConfigurationMismatch, match="revisao_politica"):
+        ExecutionStore(checkpoint, config | {"revisao_politica": "PI-R-1.1"})
     with closing(ExecutionStore(checkpoint, config)) as run:
         assert BatchRunner(run, pipeline, lambda _: request).run() == {"concluido": 1}
         assert export_csv(run, {request.request_id}, tmp_path / "resultado.csv") == 1
 
 
-def test_snapshot_sem_inventario_pi_r_e_recusado(tmp_path):
+def test_snapshot_sem_revisao_de_qualidade_e_recusado(tmp_path):
     store = rebuilt(dataset.__wrapped__(tmp_path), {})
     clone = tmp_path / "anterior.db"
     with store.read() as db, closing(sqlite3.connect(clone)) as target:

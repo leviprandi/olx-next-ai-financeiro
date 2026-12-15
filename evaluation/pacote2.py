@@ -50,7 +50,6 @@ from olx_finance.execution.integration import (
 from olx_finance.execution.runner import BatchRunner
 from olx_finance.execution.store import ExecutionStore, fingerprint
 from olx_finance.policy.mode import POLICY_REVISION, OperationalMode, resolve_mode
-from olx_finance.policy.verifier import DeterministicVerifier, VerificationError
 
 GOLD_HEADER = ("Id_pedido", "acao", "Protocolo", "Arquivo", "Justificativa")
 AUTH_HEADER = ("Id_pedido", "Protocolo", "autorizacao")
@@ -263,7 +262,6 @@ def summarize_run(store, elapsed, completed_now):
             query["required"] and query["status"] in ("falhou", "pendente")
             for query in item.get("coverage", ())
         )
-        defects["pedidos_com_t3_admitido"] += bool(evidence.get("t3_admitidos"))
         defects["pedidos_com_duplicata_verificada"] += any(
             issue["kind"] == "duplicata_verificada" for issue in evidence.get("issues", ())
         )
@@ -574,36 +572,13 @@ def preflight(args):
     return result
 
 
-def compare_scope(store, pipeline, run, requests, ids):
+def measure_runtime_scope(store, run, requests, ids):
     cases = []
-    shifts = Counter()
     for key in sorted(ids):
         checkpoint = run.get_checkpoint(key, "interpretacao")
         if checkpoint:
             cases.append((requests[key], InterpretedRequest.model_validate_json(checkpoint)))
-    summary = measure(store, cases)
-    # Contrafactual deliberadamente conservador: uma única lacuna global basta
-    # para impedir delimitação em todo pedido elegível. Evidência sintética sem
-    # origem recuperável, usada somente para comparação e nunca para decidir.
-    if summary["lacunas_no_snapshot"]:
-        from olx_finance.contracts.retrieval import DataIssue, IssueKind
-
-        for request, parsed in cases:
-            original = pipeline.retrieval.retrieve(request, parsed)
-            verifier: DeterministicVerifier = pipeline.verifier
-            universal = DataIssue(
-                issue_id="comparacao_lacuna_global", kind=IssueKind.UNPARSED_FRAGMENT
-            )
-            simulated = original.model_copy(update={"issues": (*original.issues, universal)})
-            try:
-                before = verifier.verify(request, parsed, original)
-                after = verifier.verify(request, parsed, simulated)
-            except VerificationError:
-                shifts["pedidos_com_verificacao_interrompida"] += 1
-                continue
-            shifts[f"{before.status.value}/{after.status.value}"] += 1
-            shifts["delimitacoes_perdidas"] += before.proven_boundary and not after.proven_boundary
-    return summary | {"estados_escopo_vs_lacuna_global": dict(shifts)}
+    return measure(store, cases)
 
 
 def run_configuration(settings, snapshot, split, phase, requests, evidence, ids, *, mode=None):
@@ -713,7 +688,7 @@ def private_run(args):
         if {item.request_id for item in results} != ids:
             raise ValueError("partição incompleta")
         scope = (
-            compare_scope(store, pipeline, run, requests, ids)
+            measure_runtime_scope(store, run, requests, ids)
             if args.phase == "desenvolvimento"
             else None
         )

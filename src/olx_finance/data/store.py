@@ -31,9 +31,9 @@ from .catalog import catalog, requester_context
 from .parsers import Record, gap, txt, xml
 from .workbook import excel
 
-SCHEMA_VERSION = 4
-INGESTION_VERSION = "6"
-EXCEPTION_INVENTORY_VERSION = "PI-R-1.1"
+SCHEMA_VERSION = 5
+INGESTION_VERSION = "7"
+EXCEPTION_INVENTORY_VERSION = "CONTEXTUAL-1.0"
 MAX_FILE = 96 * 1024 * 1024
 PARSERS = {".xml": xml, ".txt": txt, ".xlsx": excel}
 DIRECTORIES = {"xml": ".xml", "txt": ".txt", "excel": ".xlsx"}
@@ -114,13 +114,9 @@ CREATE INDEX occurrence_aux ON occurrences(supplier_id, payment_date, amount_cen
     WHERE protocol IS NULL AND candidate_id IS NOT NULL;
 CREATE INDEX occurrence_aux_date_amount ON occurrences(payment_date, amount_cents)
     WHERE protocol IS NULL AND candidate_id IS NOT NULL;
-CREATE INDEX occurrence_aux_residual ON occurrences(bounded) WHERE relevance='auxiliar';
-CREATE INDEX occurrence_open_protocol ON occurrences(occurrence_id)
-    WHERE protocol IS NULL AND relevance!='nao_financeiro'
-      AND json_extract(facts,'$.protocol.quality') IN ('invalid','parse_failed','unknown_truncated');
 CREATE TABLE fragment_hints (
     occurrence_id TEXT NOT NULL REFERENCES occurrences(occurrence_id),
-    kind TEXT NOT NULL CHECK (kind IN ('protocol','tax_id')),
+    kind TEXT NOT NULL CHECK (kind IN ('protocol','tax_id','fragment_protocol','fragment_date')),
     value TEXT NOT NULL,
     PRIMARY KEY (occurrence_id, kind, value)
 ) STRICT;
@@ -373,6 +369,25 @@ def add_record(
                     traces.add(("protocol", norm.protocol(value)))
                 except ValueError:
                     pass
+    if record.fragment and not protocol and relevance == fragments.GAP:
+        fragment = record.fragment
+        has_contextual_facts = any(
+            fields[field].value is not None
+            for field in ("supplier_id", "payment_date", "amount_cents")
+        )
+        hints = fragments.fragment_observations(
+            fragment,
+            structural_date=record.layout == "xml"
+            and (
+                fragment.lstrip().startswith("<Registro")
+                or record.position.casefold().endswith(("@data", "@datapagamento"))
+            ),
+        )
+        traces.update(
+            (kind, value)
+            for kind, value in hints
+            if kind == "fragment_protocol" or not has_contextual_facts
+        )
     db.executemany(
         "INSERT INTO fragment_hints VALUES (?,?,?)",
         ((occurrence_id, kind, value) for kind, value in sorted(traces)),

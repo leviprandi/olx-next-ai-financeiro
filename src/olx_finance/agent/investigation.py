@@ -18,8 +18,6 @@ from olx_finance.contracts.interpretation import InterpretedRequest
 from olx_finance.contracts.policy import AuthorizationStatus
 from olx_finance.contracts.request import Request
 from olx_finance.contracts.retrieval import (
-    CoverageStatus,
-    IssueKind,
     PaymentCandidate,
     RetrievalResult,
 )
@@ -65,7 +63,7 @@ OPERATION_FOR = {
     InvestigationReason.RELEVANT_COVERAGE_GAP: ToolName.LOOKUP_GAPS,
 }
 STOP = "encerrar"
-PROMPT_VERSION = "2-inv-1"
+PROMPT_VERSION = "contextual-inv-1"
 SYSTEM_PROMPT = """Você investiga um pedido de comprovante com ferramentas restritas.
 Escolha UMA operação entre as oportunidades listadas, ou "encerrar". Argumentos só podem usar
 os argumentos sugeridos pelo backend (copie o objeto args) ou literais/referências autorizados.
@@ -91,6 +89,7 @@ class Proposal:
             },
         },
         "required": ["tool"],
+        "additionalProperties": False,
     }
 
 
@@ -254,7 +253,7 @@ class Investigator:
         state = _State(interpretation, retrieval, identification)
         if self.tools_factory:
             state.bound_tools = self.tools_factory(request, interpretation, retrieval)
-        self._expose(request, state, retrieval.candidates)
+        self._expose(request, state)
         budget = {"turns": self.limits.investigation_turns, "attempts": self.limits.tool_attempts}
         idle = 0
         while True:
@@ -340,11 +339,14 @@ class Investigator:
                 )
             ):
                 continue
-            if operation == ToolName.LOOKUP_OCCURRENCES and not state.candidate_refs:
-                continue
-            if operation == ToolName.SEARCH_PAYMENTS and not (
-                clues.amounts or clues.dates or clues.protocols or state.supplier_refs
+            if (
+                operation == ToolName.LOOKUP_OCCURRENCES
+                and lead.evidence_ref not in state.candidate_refs.values()
             ):
+                continue
+            if operation == ToolName.SEARCH_PAYMENTS and not state.supplier_refs:
+                # A busca obrigatória já cruzou os indícios fornecidos. Uma
+                # referência nova permite confrontar a hipótese de fornecedor.
                 continue
             if operation == ToolName.RESOLVE_SUPPLIER and not (clues.suppliers or clues.tax_ids):
                 continue
@@ -358,21 +360,24 @@ class Investigator:
                 mentions = (*clues.suppliers, *clues.tax_ids)
                 return {"mention": mentions[0]} if mentions else {}
             case ToolName.SEARCH_PAYMENTS:
-                if clues.amounts:
+                args = {"supplier_ref": next(iter(state.supplier_refs))}
+                if len(clues.amounts) == 1:
                     amount = clues.amounts[0]
-                    return {"min_cents": amount.low, "max_cents": amount.high}
-                if clues.dates:
+                    args.update(min_cents=amount.low, max_cents=amount.high)
+                if len(clues.dates) == 1:
                     window = clues.dates[0]
-                    return {
-                        "from_date": window.start.isoformat(),
-                        "to_date": window.end.isoformat(),
-                    }
-                if clues.protocols:
-                    return {"protocol": min(clues.protocols)}
-                if state.supplier_refs:
-                    return {"supplier_ref": next(iter(state.supplier_refs))}
+                    args.update(from_date=window.start.isoformat(), to_date=window.end.isoformat())
+                if len(clues.protocols) == 1:
+                    args["protocol"] = next(iter(clues.protocols))
+                return args
             case ToolName.LOOKUP_OCCURRENCES:
-                return {"candidate_ref": next(iter(state.candidate_refs))}
+                return {
+                    "candidate_ref": next(
+                        ref
+                        for ref, identifier in state.candidate_refs.items()
+                        if identifier == opportunity.lead.evidence_ref
+                    )
+                }
             case ToolName.LOOKUP_GAPS:
                 return {
                     "hypothesis_ref": next(
@@ -421,11 +426,13 @@ class Investigator:
         report.seconds += reply.seconds
         try:
             data = json.loads(reply.content)
+            if not isinstance(data, dict) or set(data) - {"tool", "args"}:
+                return None
             tool = data["tool"]
             args = data.get("args", {})
-            if tool != STOP and (
-                tool not in {t.value for t in ToolName} or not isinstance(args, dict)
-            ):
+            if not isinstance(args, dict) or tool not in (STOP, *(item.value for item in ToolName)):
+                return None
+            if tool == STOP and args:
                 return None
         except ValueError, KeyError, TypeError:
             return None
@@ -465,14 +472,16 @@ class Investigator:
             if not state.bound_tools:
                 raise
             raise RuntimeError("resultado de ferramenta real inconsistente") from error
-        if result.suppliers:
+        identification = self.verifier.verify(request, state.interpretation, merged)
+        if result.suppliers and identification.proven_boundary:
             authorized_ids = self.authorizations(
-                request, merged, [item.candidate_id for item in merged.candidates]
+                request, merged, identification.plausible_candidate_ids
             )
             allowed_suppliers = {
                 via.supplier_id.value
                 for item in merged.candidates
-                if authorized_ids[item.candidate_id].status == AuthorizationStatus.ALLOWED
+                if item.candidate_id in authorized_ids
+                and authorized_ids[item.candidate_id].status == AuthorizationStatus.ALLOWED
                 for via in item.occurrences
             }
             for hypothesis in result.suppliers:
@@ -482,9 +491,8 @@ class Investigator:
                     and ref not in state.supplier_refs.values()
                 ):
                     state.supplier_refs[f"h{len(state.supplier_refs) + 1}"] = ref
-        identification = self.verifier.verify(request, state.interpretation, merged)
         state.retrieval, state.identification = merged, identification
-        self._expose(request, state, result.candidates)
+        self._expose(request, state)
 
     @staticmethod
     def _bind_scope(state, args, candidate_id):
@@ -545,93 +553,66 @@ class Investigator:
             raise ValueError("lacuna desconhecida")
         return None
 
-    def _expose(self, request, state: _State, incoming_candidates) -> None:
-        """Gate 1: só resumos de candidatos com autorização demonstrada chegam ao modelo."""
-        open_issues = set(state.identification.gap_ids) | set(state.identification.conflict_ids)
-        uncertain = any(
-            query.required and query.status in (CoverageStatus.FAILED, CoverageStatus.PENDING)
-            for query in state.retrieval.coverage
-        ) or any(
-            issue.issue_id in open_issues
-            and (issue.scope is None or issue.kind == IssueKind.SOURCE_UNAVAILABLE)
-            for issue in state.retrieval.issues
-        )
-        if uncertain:
-            state.candidate_refs.clear()
+    def _expose(self, request, state: _State) -> None:
+        """Gate 1: referências opacas; fatos só após identificar e autorizar."""
+        identification = state.identification
+        state.view = ()
+        old_refs = {identifier: ref for ref, identifier in state.candidate_refs.items()}
+        state.candidate_refs.clear()
+        if not identification.proven_boundary:
             state.supplier_refs.clear()
-            state.view = ()
-            return
-        ctx = ToolContext(
-            request_id=request.request_id,
-            requester=request.requester,
-            snapshot=state.retrieval.snapshot,
-            evidence_refs=(),
+        auths = self.authorizations(
+            request, state.retrieval, identification.plausible_candidate_ids
         )
-        by_id = {c.candidate_id: c for c in state.retrieval.candidates}
-        state.candidate_refs = {
-            ref: identifier
-            for ref, identifier in state.candidate_refs.items()
-            if identifier in by_id
-            and self.authorizer.authorize(
-                request,
-                by_id[identifier],
-                state.retrieval,
-            ).status
-            == AuthorizationStatus.ALLOWED
-        }
-        entries = []
-        considered = dict.fromkeys(
-            [candidate.candidate_id for candidate in incoming_candidates]
-            + list(state.candidate_refs.values())
-        )
-        for identifier in considered:
-            candidate = by_id.get(identifier)
-            if candidate is None:
+        for identifier in identification.plausible_candidate_ids:
+            if auths[identifier].status != AuthorizationStatus.ALLOWED:
                 continue
-            auth = self.authorizer.authorize(request, candidate, state.retrieval)
-            if auth.status != AuthorizationStatus.ALLOWED:
-                continue
-            try:
-                selected = select_via(candidate, state.retrieval)
-                via = selected.occurrence
-            except VerificationError, _Defect:
-                continue
-            ref = next(
-                (
-                    ref
-                    for ref, identifier in state.candidate_refs.items()
-                    if identifier == candidate.candidate_id
-                ),
-                None,
-            )
+            ref = old_refs.get(identifier)
             if ref is None:
                 ref = f"c{state.next_candidate_ref}"
                 state.next_candidate_ref += 1
-            entries.append(
-                AuthorizedSummary(
-                    candidate_id=candidate.candidate_id,
-                    summary=LLMSummary(
-                        candidate_ref=ref,
-                        payment_date=None if selected.disagreement else via.payment_date.value,
-                        amount_cents=None if selected.disagreement else via.amount_cents.value,
-                    ),
-                    authorization=auth,
-                )
-            )
-        view = project_tool_view(ctx, tuple(entries), limit=self.limits.summaries_per_return)
-        ids = {e.summary.candidate_ref: e.candidate_id for e in entries}
-        for summary in view.summaries:
-            state.candidate_refs[summary.candidate_ref] = ids[summary.candidate_ref]
-        allowed_suppliers = {
-            via.supplier_id.value
-            for identifier in state.candidate_refs.values()
-            for via in by_id[identifier].occurrences
-            if via.supplier_id.value is not None
-        }
-        if state.bound_tools:
+            state.candidate_refs[ref] = identifier
+            if len(state.candidate_refs) >= self.limits.summaries_per_return:
+                break
+        if state.bound_tools and state.supplier_refs:
+            allowed_suppliers = {
+                via.supplier_id.value
+                for candidate in state.retrieval.candidates
+                if candidate.candidate_id in state.candidate_refs.values()
+                for via in candidate.occurrences
+                if via.supplier_id.value is not None
+            }
             state.supplier_refs = {
                 handle: ref
                 for handle, ref in state.supplier_refs.items()
                 if state.bound_tools.supplier_in_scope(ref, allowed_suppliers)
             }
-        state.view = view.summaries
+        if identification.status != IdentificationStatus.IDENTIFIED:
+            return
+        identifier = identification.selected_candidate_id
+        ref = next(
+            (ref for ref, value in state.candidate_refs.items() if value == identifier), None
+        )
+        if ref is None:
+            return
+        candidate = next(c for c in state.retrieval.candidates if c.candidate_id == identifier)
+        selected = select_via(candidate, state.retrieval)
+        if selected.disagreement:
+            return
+        via = selected.occurrence
+        context = ToolContext(
+            request_id=request.request_id,
+            requester=request.requester,
+            snapshot=state.retrieval.snapshot,
+            evidence_refs=(),
+        )
+        entry = AuthorizedSummary(
+            candidate_id=identifier,
+            summary=LLMSummary(
+                candidate_ref=ref,
+                payment_date=via.payment_date.value,
+                amount_cents=via.amount_cents.value,
+            ),
+            authorization=auths[identifier],
+        )
+        state.view = project_tool_view(context, (entry,), limit=1).summaries

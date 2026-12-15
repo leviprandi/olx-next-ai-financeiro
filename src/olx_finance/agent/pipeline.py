@@ -130,9 +130,6 @@ class AgentPipeline:
             )
         row, decision = self._render(decision, facts, clues, retrieval, audit)
         audit.action, audit.reason = decision.action.value, decision.reason.value
-        residual = audit.evidence.get("residual_ids", ()) if decision.action == Action.SEND else ()
-        audit.evidence["residuais_admitidos"] = residual
-        audit.evidence["t3_admitidos"] = residual
         audit.seconds += time.perf_counter() - started
         return Processed(row, decision, audit)
 
@@ -171,9 +168,11 @@ class AgentPipeline:
             )
             if identification.leads and not is_grounded(identification, auths):
                 audit.path = "investigation"
-                audit.evidence["acao_antes_da_investigacao"] = decide(
+                prior = decide(
                     request, interpretation, identification, retrieval, auths, mode=self.mode
-                ).action.value
+                )
+                audit.evidence["acao_antes_da_investigacao"] = prior.action.value
+                audit.evidence["motivo_antes_da_investigacao"] = prior.reason.value
                 retrieval, identification, report = self.investigator.run(
                     request, interpretation, retrieval, identification
                 )
@@ -189,8 +188,6 @@ class AgentPipeline:
                 selected_occurrence=identification.selected_occurrence_id,
                 effective_center=identification.effective_center.model_dump(mode="json"),
                 gaps=identification.gap_ids,
-                residual_ids=identification.residual_ids,
-                classe_inicial=identification.initial_class,
                 hipoteses_investigaveis=tuple(lead.reason.value for lead in identification.leads),
                 conflicts=identification.conflict_ids,
                 authorizations={key: value.model_dump(mode="json") for key, value in auths.items()},
@@ -227,6 +224,9 @@ class AgentPipeline:
     def _note(audit: AuditRecord, report: InvestigationReport) -> None:
         audit.tool_calls = tuple(report.tool_calls)
         audit.investigation_stop = report.stop_reason
+        audit.evidence["turnos_investigativos"] = report.turns
+        audit.evidence["tentativas_investigativas"] = report.attempts
+        audit.evidence["tentativas_rejeitadas"] = report.rejected
         audit.prompt_tokens += report.prompt_tokens
         audit.output_tokens += report.output_tokens
 

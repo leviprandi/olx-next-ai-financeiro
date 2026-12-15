@@ -10,7 +10,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from olx_finance.agent.temporal import parse_money, resolve_date
+from olx_finance.agent.temporal import resolve_date
 from olx_finance.contracts.interpretation import (
     Clue,
     Intent,
@@ -40,7 +40,6 @@ from olx_finance.contracts.verification import (
     InvestigationReason,
 )
 from olx_finance.data import normalize as norm
-from olx_finance.data.linkage import material_link
 
 from .clues import Clues, Compat, amount_window, extract_clues, protocol_key
 from .directory import OrgDirectory, normalize_center
@@ -80,17 +79,6 @@ def _valid_via(occurrence: PaymentOccurrence) -> bool:
 def _completeness(occurrence: PaymentOccurrence) -> int:
     names = (*CRITICAL_FIELDS, "cost_center", "copy_number")
     return sum(_present(getattr(occurrence, name)) for name in names)
-
-
-def _issue_relevant(issue: DataIssue, clues: Clues) -> bool:
-    """Escopo conhecido usa protocolo:<protocolo>; legado e desconhecido ficam abertos."""
-    key, _, value = (issue.scope or "").partition(":")
-    if key not in (Clue.PROTOCOL.value, "vinculo") or not value:
-        return True
-    token = protocol_key(value)
-    return (not clues.protocols or token in clues.protocols) and (
-        token not in clues.excluded_protocols or token in clues.protocols
-    )
 
 
 def _coverage_state(retrieval: RetrievalResult) -> tuple[bool, list[str]]:
@@ -376,11 +364,9 @@ class DeterministicVerifier:
         self, request: Request, interpretation: InterpretedRequest, retrieval: RetrievalResult
     ) -> IdentificationResult:
         clues = extract_clues(interpretation, request.requester.reference_at)
-        initial_class = self.initial_class(request, interpretation)
         base = {
             "request_id": request.request_id,
             "snapshot": retrieval.snapshot,
-            "initial_class": initial_class,
         }
         undetermined = EffectiveCenter(center_id=None, origin=CenterOrigin.UNDETERMINED)
 
@@ -406,45 +392,24 @@ class DeterministicVerifier:
         plausible = [
             c
             for c in retrieval.candidates
-            if self._compatibility(request, clues, c, retrieval, c.occurrences)
+            if self._compatibility(request, clues, c, retrieval, c.occurrences, ignore_center=True)
             != Compat.INCOMPATIBLE
         ]
-        # Auxiliares jamais comprovam identidade. Verificar a ligação ao pagamento
-        # independentemente da compatibilidade do registro auxiliar com o pedido.
-        known_plausible = [c for c in plausible if c.protocol]
+        # O backend já confrontou o auxiliar com o pedido e com as vias.
+        # Ele não vira candidato identificado, mas seu defeito pode impedir a decisão.
+        plausible = [candidate for candidate in plausible if candidate.protocol]
         verified_duplicates = {
-            source: c.protocol
-            for c in known_plausible
-            for source in verified_duplicate_sources(retrieval, c.protocol)
+            source: candidate.protocol
+            for candidate in plausible
+            for source in verified_duplicate_sources(retrieval, candidate.protocol)
         }
-        unresolved_aux = [
-            c
-            for c in retrieval.candidates
-            if not c.protocol
-            and c.occurrences[0].source not in verified_duplicates
-            and (
-                c in plausible
-                or any(
-                    material_link(aux, via)
-                    for same in known_plausible
-                    for via in same.occurrences
-                    for aux in c.occurrences
-                )
-            )
-        ]
-        for item in unresolved_aux:
-            if not item.issue_ids:
-                raise VerificationError(DecisionReason.QUALITY, "auxiliar sem defeito registrado")
-        # A incerteza interna de um auxiliar não é uma ambiguidade entre vias
-        # confirmadas. Seu defeito fica explícito no resultado do verificador.
-        plausible = known_plausible
         pre_via = None
         if len(plausible) == 1:
             try:
                 pre_via = select_via(plausible[0], retrieval).occurrence
             except _Defect, VerificationError:
                 pre_via = None
-        attached = {i for c in retrieval.candidates for i in c.issue_ids}
+        attached = {i for c in retrieval.candidates if c.protocol for i in c.issue_ids}
         by_id = {i.issue_id: i for i in retrieval.issues}
         dismissed = (
             {i for i in plausible[0].issue_ids if _dismissible(by_id[i], plausible[0], pre_via)}
@@ -452,42 +417,53 @@ class DeterministicVerifier:
             else set()
         )
         plausible_issues = {i for c in plausible for i in c.issue_ids} - dismissed
-        # Um conflito material de protocolo explicitamente pedido continua relevante
-        # mesmo quando um dos indícios de conteúdo refuta todas as suas vias.
+        requested_defects = {
+            issue_id
+            for candidate in retrieval.candidates
+            if candidate.protocol and protocol_key(candidate.protocol) in clues.protocols
+            for issue_id in candidate.issue_ids
+        }
         relevant = [
-            i
-            for i in retrieval.issues
-            if i.issue_id not in dismissed
+            issue
+            for issue in retrieval.issues
+            if issue.issue_id not in dismissed
+            and (
+                not (issue.scope or "").startswith("protocolo:")
+                or not clues.protocols
+                or protocol_key(issue.scope.removeprefix("protocolo:")) in clues.protocols
+            )
             and not (
-                i.source in verified_duplicates
-                and i.affected_fields == ("protocol",)
+                issue.source in verified_duplicates
                 and (
-                    i.kind == IssueKind.INVALID_FIELD
+                    issue.kind == IssueKind.INVALID_FIELD
                     or (
-                        i.kind == IssueKind.UNPARSED_FRAGMENT
-                        and i.scope == f"vinculo:{verified_duplicates[i.source]}"
+                        issue.kind == IssueKind.UNPARSED_FRAGMENT
+                        and issue.affected_fields == ("protocol",)
                     )
                 )
             )
-            and _issue_relevant(i, clues)
             and (
-                i.issue_id not in attached
-                or i.issue_id in plausible_issues
-                or (i.kind == IssueKind.MATERIAL_CONFLICT and bool(clues.protocols))
+                issue.issue_id not in attached
+                or issue.issue_id in plausible_issues
+                or (
+                    issue.kind == IssueKind.MATERIAL_CONFLICT
+                    and issue.issue_id in requested_defects
+                )
             )
         ]
-        gaps = (
-            [i.issue_id for i in relevant if i.kind in _DEFECTS]
-            + failed_issue_ids
-            + [i for c in unresolved_aux for i in c.issue_ids]
-        )
-        conflicts = [i.issue_id for i in relevant if i.kind == IssueKind.MATERIAL_CONFLICT]
-        residual = tuple(i.issue_id for i in relevant if i.kind == IssueKind.HISTORICAL_UNCERTAINTY)
-        if residual and not (
-            len(plausible) == 1
-            and self._strong_for_residual(request, clues, plausible[0], retrieval)
-        ):
-            gaps.extend(residual)
+        gaps = [
+            issue.issue_id
+            for issue in relevant
+            if issue.kind in _DEFECTS
+            and not (
+                issue.issue_id in plausible_issues
+                and issue.kind == IssueKind.INVALID_FIELD
+                and set(issue.affected_fields) <= {"cost_center", "supplier_name"}
+            )
+        ] + failed_issue_ids
+        conflicts = [
+            issue.issue_id for issue in relevant if issue.kind == IssueKind.MATERIAL_CONFLICT
+        ]
         ids = [c.candidate_id for c in plausible]
         boundary = complete and not gaps and not conflicts
         leads = list(self._leads(clues, plausible, relevant))
@@ -502,15 +478,9 @@ class DeterministicVerifier:
             )
         if len(plausible) >= 2:
             if any(
-                issue_id not in attached
-                and by_id[issue_id].scope is None
-                and by_id[issue_id].kind
-                in (
-                    IssueKind.UNPARSED_FRAGMENT,
-                    IssueKind.SOURCE_UNAVAILABLE,
-                    IssueKind.LOOKUP_FAILURE,
-                )
-                for issue_id in gaps
+                issue.issue_id in gaps
+                and issue.kind in (IssueKind.SOURCE_UNAVAILABLE, IssueKind.LOOKUP_FAILURE)
+                for issue in relevant
             ):
                 return result(
                     IdentificationStatus.INCONCLUSIVE_DEFECT, ids, False, gaps, conflicts, leads
@@ -525,9 +495,8 @@ class DeterministicVerifier:
             and len(clues.suppliers) == 1
             and not alternative_fields
             and boundary
-            and self._strong_for_residual(
-                request, clues, plausible[0], retrieval, exclude_supplier=True
-            )
+            and any(window.start == window.end for window in clues.dates)
+            and any(window.low == window.high for window in clues.amounts)
         )
         if not boundary:
             if any(issue.kind == IssueKind.MATERIAL_CONFLICT for issue in relevant):
@@ -588,6 +557,8 @@ class DeterministicVerifier:
                 == Compat.COMPATIBLE
             )
             if not only_unresolved_center:
+                if selected_compat == Compat.INCOMPATIBLE and clues.protocols:
+                    return result(IdentificationStatus.CONCLUSIVE_ABSENCE, boundary=True)
                 return result(IdentificationStatus.INSUFFICIENT_INFORMATION, ids, leads=leads)
         if via.disagreement:
             leads.append(
@@ -604,120 +575,14 @@ class DeterministicVerifier:
             center=center,
             selected_candidate_id=candidate.candidate_id,
             selected_occurrence_id=via.occurrence.occurrence_id,
-            residual_ids=residual,
         )
-
-    def _strong_for_residual(self, request, clues, candidate, retrieval, *, exclude_supplier=False):
-        if not candidate.protocol:
-            return False
-        try:
-            via = select_via(candidate, retrieval).occurrence
-        except VerificationError, _Defect:
-            return False
-        exact = tuple(
-            mention
-            for mention in clues.material
-            if mention.status == MentionStatus.AFFIRMED
-            and mention.precision in (Precision.EXACT, Precision.RELATIVE)
-            and self._matches(request, mention, candidate, via, retrieval) is True
-        )
-        for mention in exact:
-            if mention.field == Clue.PROTOCOL and mention.precision == Precision.EXACT:
-                try:
-                    if norm.protocol(mention.literal) == candidate.protocol:
-                        return True
-                except ValueError:
-                    pass
-        criteria = []
-        fields = set()
-        for mention in exact:
-            field = mention.field
-            if field == Clue.DATE:
-                window = resolve_date(mention.literal, request.requester.reference_at)
-                if window is None or window.start != window.end:
-                    continue
-            elif field == Clue.SUPPLIER:
-                if self.directory.exact_supplier(mention.literal) != via.supplier_id.value:
-                    continue
-            elif field == Clue.AMOUNT:
-                money = parse_money(mention.literal)
-                if money is None or money.tolerance_cents:
-                    continue
-            elif field != Clue.TAX_ID:
-                continue
-            dimension = Clue.SUPPLIER if field == Clue.TAX_ID else field
-            if exclude_supplier and dimension == Clue.SUPPLIER:
-                continue
-            fields.add(dimension)
-            criteria.append(mention)
-        financial_signature = {Clue.DATE, Clue.AMOUNT} <= fields
-        corroborated_supplier = Clue.SUPPLIER in fields and bool(fields & {Clue.DATE, Clue.AMOUNT})
-        return (financial_signature or corroborated_supplier) and all(
-            other.candidate_id == candidate.candidate_id
-            or not other.protocol
-            or any(
-                all(
-                    self._matches(request, mention, other, item, retrieval) is False
-                    for item in other.occurrences
-                )
-                for mention in criteria
-            )
-            for other in retrieval.candidates
-        )
-
-    def initial_class(self, request, interpretation):
-        """Força inicial é registrada sem consultar ou promover o pagamento encontrado."""
-        if interpretation.intent != Intent.RECEIPT:
-            return "C"
-        ambiguous = {item.field for item in interpretation.ambiguities}
-        active = [
-            item
-            for item in interpretation.mentions
-            if item.status in (MentionStatus.AFFIRMED, MentionStatus.ALTERNATIVE)
-        ]
-        exact = {
-            item.field: item.literal
-            for item in active
-            if item.status == MentionStatus.AFFIRMED
-            and item.precision == Precision.EXACT
-            and item.field not in ambiguous
-            and sum(other.field == item.field for other in active) == 1
-        }
-        if Clue.PROTOCOL in exact:
-            try:
-                norm.protocol(exact[Clue.PROTOCOL])
-                return "A"
-            except ValueError:
-                return "C"
-        try:
-            tax = norm.tax_id(exact[Clue.TAX_ID]) if Clue.TAX_ID in exact else None
-        except ValueError:
-            return "C"
-        if Clue.SUPPLIER in exact:
-            supplier = self.directory.exact_supplier(exact[Clue.SUPPLIER])
-            if not supplier or tax not in (None, supplier):
-                return "C"
-            tax = supplier
-        if (
-            not tax
-            or self.directory.exact_supplier(tax) != tax
-            or Clue.DATE not in exact
-            or Clue.AMOUNT not in exact
-        ):
-            return "C"
-        day = resolve_date(exact[Clue.DATE], request.requester.reference_at)
-        value = parse_money(exact[Clue.AMOUNT])
-        return "B" if day and day.start == day.end and value and not value.tolerance_cents else "C"
 
     @staticmethod
     def _sufficient(clues: Clues) -> bool:
         """Indício direto ou contexto que permite confrontar uma transação."""
         financial = bool(clues.dates or clues.amounts)
         return bool(
-            clues.protocols
-            or (clues.dates and clues.amounts)
-            or (financial and (clues.has_supplier or clues.centers))
-            or (clues.has_supplier and clues.centers)
+            clues.protocols or (clues.dates and clues.amounts) or (financial and clues.has_supplier)
         )
 
     @staticmethod

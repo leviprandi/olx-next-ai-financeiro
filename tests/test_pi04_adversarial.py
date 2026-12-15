@@ -57,7 +57,7 @@ def test_rastro_integral_com_dano_nao_prefixal_nao_libera_envio(base_dataset, cr
     assert result.row.acao != Action.SEND, (
         identifier,
         result.row.acao,
-        result.audit.evidence.get("t3_admitidos"),
+        result.audit.evidence.get("gaps"),
     )
 
 

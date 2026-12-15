@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 
+from olx_finance.contracts.interpretation import Clue
 from olx_finance.contracts.policy import Action, DecisionResult, PredictionRow
 from olx_finance.policy.clues import Clues
 from olx_finance.policy.decision import MAX_LISTED, natural_key
@@ -37,17 +38,6 @@ def format_date(day: date) -> str:
     return day.strftime("%d/%m/%Y")
 
 
-def _missing(clues: Clues) -> list[str]:
-    missing = []
-    if not clues.has_supplier:
-        missing.append("o fornecedor")
-    if not clues.dates:
-        missing.append("a data")
-    if not clues.amounts:
-        missing.append("o valor")
-    return missing
-
-
 def draft(decision: DecisionResult, facts: PaymentFacts | None, clues: Clues) -> str:
     if decision.action == Action.SEND:
         if facts is None:
@@ -59,15 +49,27 @@ def draft(decision: DecisionResult, facts: PaymentFacts | None, clues: Clues) ->
             "Qualquer dúvida, é só avisar."
         )
     if decision.action == Action.CLARIFY:
-        missing = _missing(clues)
-        if not clues.dates and not clues.amounts:
-            ask = "a data ou o valor do pagamento"
-            extra = [m for m in missing if m == "o fornecedor"]
-            ask = " e ".join([*extra, ask]) if extra else ask
-        elif missing:
-            ask = " e ".join(missing)
+        if decision.clarification_field is not None:
+            ask = {
+                Clue.SUPPLIER: "o fornecedor do pagamento",
+                Clue.DATE: "a data exata do pagamento",
+                Clue.AMOUNT: "o valor exato do pagamento",
+            }[decision.clarification_field]
+        elif clues.supplier_alternatives:
+            ask = "o fornecedor do pagamento"
+        elif len(clues.dates) != 1 or clues.dates[0].start != clues.dates[0].end:
+            ask = (
+                "a data ou o valor do pagamento"
+                if len(clues.amounts) != 1 or clues.amounts[0].low != clues.amounts[0].high
+                else "a data exata do pagamento"
+            )
+        elif len(clues.amounts) != 1 or clues.amounts[0].low != clues.amounts[0].high:
+            ask = "o valor exato do pagamento"
         else:
-            ask = "a data ou o valor exato do pagamento"
+            ask = "o fornecedor do pagamento"
+        if not clues.has_supplier and not clues.protocols and decision.clarification_field is None:
+            if ask != "o fornecedor do pagamento":
+                ask = "o fornecedor e " + ask
         return (
             "Olá! Para localizar o comprovante, preciso de mais uma informação.\n"
             f"Poderia me informar {ask}?\n"
@@ -79,19 +81,28 @@ def draft(decision: DecisionResult, facts: PaymentFacts | None, clues: Clues) ->
     )
 
 
-def validate_draft(
-    text: str, decision: DecisionResult, *, forbidden: Iterable[str], facts: PaymentFacts | None
-) -> str:
-    """Rejeita rascunho fora do formato, com dado bancário ou referência não autorizada."""
+def validate_draft_shape(text: str, action: Action, *, forbidden: Iterable[str]) -> str:
+    """Revalida rascunhos vindos da decisão ou de uma retomada persistida."""
     lines = text.splitlines()
     if not text.strip() or len(lines) > 5:
         raise OutputViolation("rascunho deve ter de uma a cinco linhas")
     if _LONG_DIGITS.search(text) or _BARCODE.search(text) or _ACCOUNT.search(text):
         raise OutputViolation("possível dado bancário no rascunho")
     folded = text.casefold()
-    for token in forbidden:
-        if token and token.casefold() in folded:
-            raise OutputViolation("rascunho contém referência não autorizada")
+    if any(token and token.casefold() in folded for token in forbidden):
+        raise OutputViolation("rascunho contém referência não autorizada")
+    if action != Action.SEND and re.search(r"R\$\s*\d", text):
+        raise OutputViolation("valor monetário fora do envio autorizado")
+    if action == Action.ESCALATE and "financeiro" not in folded:
+        raise OutputViolation("escalonamento deve avisar o retorno do Financeiro")
+    return text
+
+
+def validate_draft(
+    text: str, decision: DecisionResult, *, forbidden: Iterable[str], facts: PaymentFacts | None
+) -> str:
+    """Confere a forma e os fatos autorizados do rascunho."""
+    validate_draft_shape(text, decision.action, forbidden=forbidden)
     if decision.action == Action.SEND:
         if facts is None or not all(
             item in text
@@ -102,10 +113,6 @@ def validate_draft(
             )
         ):
             raise OutputViolation("envio deve citar fornecedor, data e valor")
-    elif re.search(r"R\$\s*\d", text):
-        raise OutputViolation("valor monetário fora do envio autorizado")
-    if decision.action == Action.ESCALATE and "financeiro" not in folded:
-        raise OutputViolation("escalonamento deve avisar o retorno do Financeiro")
     return text
 
 

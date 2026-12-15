@@ -26,22 +26,21 @@ ANONYMOUS = "<lote><Registro/></lote>"
 
 
 @pytest.mark.parametrize("criteria", [(PROTOCOL,), (SUPPLIER, DATE, AMOUNT), (DATE, AMOUNT)])
-def test_gate_t3_admite_identificacao_forte(base_dataset, criteria):  # noqa: F811
+def test_registro_vazio_preserva_identificacao_observavel(base_dataset, criteria):  # noqa: F811
     store = rebuilt(base_dataset, {XML: ANONYMOUS})
     result = decide(store, *criteria)
     assert result.row.acao == Action.SEND
     assert result.row.Protocolo == P1
-    assert result.audit.evidence["residual_ids"]
     assert not result.audit.evidence["gaps"]
     assert all("risco" not in text for text in result.row.resposta_rascunho.splitlines())
 
 
-def test_gate_t3_nao_supre_pedido_insuficiente_ou_autorizacao(base_dataset):  # noqa: F811
+def test_registro_vazio_preserva_insuficiencia_e_negativa(base_dataset):  # noqa: F811
     store = rebuilt(base_dataset, {XML: ANONYMOUS})
     assert decide(store, SUPPLIER).row.acao == Action.CLARIFY
     denied = decide(store, DATE, AMOUNT, sender="dois@example.test")
     assert denied.decision.reason == DecisionReason.ACCESS_DENIED
-    assert denied.audit.evidence["residual_ids"]
+    assert denied.row.Protocolo == P1 and denied.row.Arquivo
 
 
 @pytest.mark.parametrize("criteria", [(PROTOCOL,), (DATE, AMOUNT)])
@@ -111,7 +110,7 @@ def test_gate_investigacao_prova_alias_sem_fabricar_criterio(base_dataset):  # n
     final = sqlite_pipeline(store, backend).process(request, interpretation=interpreted)
     assert final.audit.tool_calls == ("resolver_fornecedor",)
     assert final.row.acao == Action.SEND
-    assert final.audit.evidence["residual_ids"]
+    assert not final.audit.evidence["gaps"]
 
 
 @pytest.mark.parametrize("degraded", ["PAG-2026-000001X", "PAG-2026-00000"])
@@ -202,13 +201,13 @@ def test_esclarecimento_reduz_ambiguidade_sem_repetir_data(base_dataset):  # noq
     assert decide(store, SUPPLIER, DATE, AMOUNT).row.acao == Action.SEND
 
 
-def test_t3_nao_promove_valor_aproximado_a_segundo_criterio(base_dataset):  # noqa: F811
+def test_valor_aproximado_explicito_usa_janela_com_data_exata(base_dataset):  # noqa: F811
     row = line("PAG-2026-000810", amount="15000,00")
     store = rebuilt(base_dataset, {TXT: HEADER + "\n" + row, XML: ANONYMOUS})
     result = decide(store, DATE, clue(Clue.AMOUNT, "15 mil"))
-    assert result.row.acao == Action.ESCALATE
-    assert result.audit.evidence["gaps"]
-    assert not result.audit.evidence["t3_admitidos"]
+    assert result.row.acao == Action.SEND
+    assert result.row.Protocolo == "PAG-2026-000810"
+    assert not result.audit.evidence["gaps"]
 
 
 def test_perda_irreversivel_nao_certifica_historico(tmp_path):
@@ -229,7 +228,7 @@ def test_perda_irreversivel_nao_certifica_historico(tmp_path):
     folder.mkdir()
     store = rebuilt(base_dataset.__wrapped__(folder), {TXT: HEADER + "\n" + orphan})
     result = decide(store, DATE, AMOUNT)
-    assert result.row.acao == Action.SEND and result.audit.evidence["t3_admitidos"]
+    assert result.row.acao == Action.SEND and not result.audit.evidence["gaps"]
     assert "historico" not in result.row.resposta_rascunho
 
 
@@ -238,10 +237,9 @@ def test_data_isolada_permanece_concorrente_quando_outros_campos_sao_desconhecid
     result = decide(store, DATE, AMOUNT)
     assert result.row.acao == Action.ESCALATE
     assert result.audit.evidence["gaps"]
-    assert not result.audit.evidence["t3_admitidos"]
 
 
-def test_t4_positivo_coluna_de_total_fora_do_registro(base_dataset):  # noqa: F811
+def test_coluna_de_total_fora_do_registro(base_dataset):  # noqa: F811
     from tests.test_finance_data import workbook
 
     path = "comprovantes/excel/total.xlsx"

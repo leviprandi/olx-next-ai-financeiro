@@ -1,5 +1,7 @@
 """Autorização, decisão OPR-02, R2, templates, privacidade e CSV (testes críticos D27)."""
 
+from datetime import date
+
 import pytest
 from pydantic import ValidationError
 
@@ -155,7 +157,9 @@ def two_candidates(centers=("CC-VEN-01", "CC-OPS-01"), protocols=("SYN-1", "SYN-
         items.append(
             candidate(
                 f"c{i}",
-                occurrences=(occurrence(f"o{i}", protocol, center=center),),
+                occurrences=(
+                    occurrence(f"o{i}", protocol, center=center, day=date(2026, 11, 10 + i)),
+                ),
                 protocol=protocol,
             )
         )
@@ -174,6 +178,16 @@ def test_mixed_permissions_do_not_eliminate_ambiguity():
     assert decision.references.protocols == ("SYN-1", "SYN-2") and decision.references.file is None
 
 
+def test_ambiguity_with_equal_observable_attributes_has_no_useful_question():
+    candidates = [
+        candidate(f"c{i}", protocol=f"SYN-{i}", occurrences=(occurrence(f"o{i}", f"SYN-{i}"),))
+        for i in (1, 2)
+    ]
+    decision, identification, _ = run(make_request(), AMBIGUOUS_REQUEST, retrieval(candidates))
+    assert identification.status.value == "ambiguo"
+    assert decision.action == A.ESCALATE and decision.reason == DecisionReason.QUALITY
+
+
 def test_bounded_set_entirely_denied_escalates_without_arbitrary_reference():
     ret = retrieval(two_candidates(("CC-OPS-01", "CC-OPS-01")))
     decision, *_ = run(make_request(), AMBIGUOUS_REQUEST, ret)
@@ -184,8 +198,8 @@ def test_bounded_set_entirely_denied_escalates_without_arbitrary_reference():
 def test_ambiguous_with_coverage_gap_is_not_a_proven_denial():
     ret = retrieval(two_candidates(("CC-OPS-01", "CC-OPS-01")), issues=[issue("i1")])
     decision, *_ = run(make_request(), AMBIGUOUS_REQUEST, ret)
-    # A lacuna sem alcance continuaria após a resposta do solicitante.
-    assert decision.action == A.ESCALATE and decision.reason == DecisionReason.QUALITY
+    # A data discrimina as hipóteses conhecidas sem afirmar negativa geral.
+    assert decision.action == A.CLARIFY and decision.reason == DecisionReason.AMBIGUITY
     assert decision.references.protocols == ()
 
 

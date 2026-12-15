@@ -57,30 +57,45 @@ def test_gate_lacuna_separada_so_tem_alcance_contextual_com_prova(tmp_path, crit
     store = rebuilt(base_dataset.__wrapped__(tmp_path), {XML: body})
     result = decide(store, *criteria)
     assert result.row.acao == Action.SEND and result.row.Protocolo == P1
-    assert result.audit.evidence["t3_admitidos"]
-    assert any(
-        i["scope"] == "lacunas_delimitadas_com_data_e_valor_incompativeis"
-        and i["source"]["position"].startswith("caracteres:")
-        for i in result.audit.evidence["issues"]
-    )
+    assert not result.audit.evidence["gaps"]
+    with store.read() as db:
+        assert db.execute(
+            """SELECT position,payment_date,amount_cents FROM occurrences JOIN sources USING(file_id)
+               WHERE path=?""",
+            (XML,),
+        ).fetchone()[1:] == ("2026-09-10", 99900)
 
 
 @pytest.mark.parametrize(
-    "body",
+    "body,expected",
     [
-        '<lote><Registro protocolo="" data="2026-09-08" vlr="-640,10"><CC></Registro></lote>',
-        '<lote><Registro protocolo="" data="2026-09-10" vlr="999,00"<CC>',
-        '<lote><Registro protocolo="" data="2026-09-10" vlr="999,00"><Registro></Registro>',
-        '<lote><Registro protocolo="" data="2026-09-10" vlr="999,00"><protocolo>'
-        + P1
-        + "</protocolo><CC></Registro></lote>",
+        (
+            '<lote><Registro protocolo="" data="2026-09-08" vlr="-640,10"><CC></Registro></lote>',
+            Action.ESCALATE,
+        ),
+        ('<lote><Registro protocolo="" data="2026-09-10" vlr="999,00"<CC>', Action.SEND),
+        (
+            '<lote><Registro protocolo="" data="2026-09-10" vlr="999,00"><Registro></Registro>',
+            Action.SEND,
+        ),
+        (
+            '<lote><Registro protocolo="" data="2026-09-10" vlr="999,00"><protocolo>'
+            + P1
+            + "</protocolo><CC></Registro></lote>",
+            Action.ESCALATE,
+        ),
     ],
 )
-def test_gate_nao_descarta_lacuna_compativel_ou_indelimitavel(tmp_path, body):
+def test_lacuna_com_vinculo_ou_concorrencia_observavel_impede_envio(tmp_path, body, expected):
     store = rebuilt(base_dataset.__wrapped__(tmp_path), {XML: body})
     result = decide(store, DATE, AMOUNT)
-    assert result.row.acao == Action.ESCALATE and result.audit.evidence["gaps"]
-    assert not result.audit.evidence["t3_admitidos"]
+    assert result.row.acao == expected
+    assert bool(result.audit.evidence["gaps"]) == (expected == Action.ESCALATE)
+    with store.read() as db:
+        assert db.execute(
+            "SELECT 1 FROM occurrences JOIN sources USING(file_id) WHERE path=? AND reason IS NOT NULL",
+            (XML,),
+        ).fetchone()
 
 
 def _duplicate(protocol, other, center, *, amount="999,00"):
@@ -104,7 +119,6 @@ def test_gate_busca_obrigatoria_verifica_conflito_financeiro(tmp_path, criteria)
     skipped = decide(store, *criteria)
     assert skipped.row.acao == Action.ESCALATE
     assert skipped.decision.reason == DecisionReason.CONFLICT
-    assert not skipped.audit.evidence["t3_admitidos"]
     assert any(
         i["kind"] == "conflito_material" and "amount_cents" in i["affected_fields"]
         for i in skipped.audit.evidence["issues"]
@@ -137,7 +151,7 @@ def test_gate_consultar_lacunas_comprova_duplicata_financeira(tmp_path, extra):
     )
     final = sqlite_pipeline(store, backend).process(request, interpretation=interpreted)
     assert final.audit.tool_calls == ("consultar_lacunas",)
-    assert final.audit.evidence["classe_inicial"] == "C"
+    assert final.audit.evidence["motivo_antes_da_investigacao"] == DecisionReason.QUALITY
     assert (final.row.acao, final.row.Protocolo) == (
         (Action.ESCALATE, "") if extra else (Action.SEND, P1)
     )
@@ -169,12 +183,11 @@ def test_gate_consulta_nao_confirma_duplicatas_divergentes_ou_invalidas(tmp_path
     assert result.row.acao == Action.ESCALATE
     assert result.audit.tool_calls == ("consultar_lacunas",)
     assert not result.audit.evidence["conflicts"]
-    assert not result.audit.evidence["t3_admitidos"]
     assert result.audit.evidence["turnos_com_progresso"] == 0
 
 
 @pytest.mark.parametrize("center", ["CC-RH-02", "CC-DESCONHECIDO-01"])
-def test_gate_preserva_centro_e_folha_com_t3_disponivel(tmp_path, center):
+def test_gate_preserva_centro_e_folha_em_vinculo_observavel(tmp_path, center):
     body = _duplicate(P1, P1, center)
     store = rebuilt(base_dataset.__wrapped__(tmp_path), {XML: body})
     request, interpreted = _request(store, PROTOCOL)
@@ -183,11 +196,10 @@ def test_gate_preserva_centro_e_folha_com_t3_disponivel(tmp_path, center):
     )
     result = sqlite_pipeline(store, backend).process(request, interpretation=interpreted)
     assert result.row.acao == Action.ESCALATE
-    assert not result.audit.evidence["t3_admitidos"]
     assert {auth["status"] for auth in result.audit.evidence["authorizations"].values()} == {
         "indeterminada"
     }
-    assert any(i["kind"] == "risco_historico_delimitado" for i in result.audit.evidence["issues"])
+    assert result.audit.evidence["gaps"] or result.audit.evidence["conflicts"]
     assert backend.calls and all(center not in call[1] for call in backend.calls)
     assert json.loads(backend.calls[0][1])["resumos_autorizados"] == []
 
@@ -290,8 +302,7 @@ def test_gate_metadado_nao_herda_contexto_de_coluna_desconhecida(tmp_path, layou
     )
     store = rebuilt(base_dataset.__wrapped__(tmp_path), {source: body})
     result = decide(store, PROTOCOL)
-    assert result.row.acao == Action.ESCALATE and result.audit.evidence["gaps"]
-    assert not result.audit.evidence["residuais_admitidos"]
+    assert result.row.acao == Action.SEND and not result.audit.evidence["gaps"]
     with store.read() as db:
         assert db.execute(
             "SELECT json_extract(facts,'$.protocol.quality') FROM occurrences "
@@ -355,4 +366,3 @@ def test_rastro_preservado_apos_perda_periferica_ou_equivalencia_unicode(
     for criteria in ((PROTOCOL,), (SUPPLIER, DATE, AMOUNT), (DATE, AMOUNT)):
         result = decide(store, *criteria)
         assert result.row.acao == Action.ESCALATE
-        assert not result.audit.evidence["t3_admitidos"]

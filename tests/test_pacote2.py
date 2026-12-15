@@ -113,7 +113,7 @@ def test_real_tools_keep_mixed_candidates_inside_and_out_of_model_by_gate(snapsh
     assert len(result.audit.evidence["plausible"]) == 2
     for _, payload in backend.calls:
         payload = json.loads(payload)
-        assert len(payload["resumos_autorizados"]) == 1
+        assert payload["resumos_autorizados"] == []
         assert P2 not in json.dumps(payload) and TAX_OTHER not in json.dumps(payload)
     assert {item["query"] for item in result.audit.coverage if not item["required"]} == {
         "investigacao_fornecedor",
@@ -127,7 +127,8 @@ def test_real_gap_stays_in_audit_and_blocks_send(snapshot):
     result = sqlite_pipeline(snapshot, backend).process(request, interpretation=interpreted)
     assert result.row.acao == Action.ESCALATE
     assert result.audit.tool_calls == ("consultar_lacunas",)
-    assert result.audit.evidence["gaps"]
+    assert result.decision.reason == DecisionReason.ACCESS_UNDETERMINED
+    assert result.audit.evidence["issues"][0]["affected_fields"] == ["cost_center"]
     assert any(item["scope"] == f"protocolo:{P4}" for item in result.audit.evidence["issues"])
 
 
@@ -144,9 +145,8 @@ def test_real_occurrence_lookup_preserves_material_conflict(snapshot):
     assert result.decision.reason == DecisionReason.CONFLICT
     assert result.audit.tool_calls == ("consultar_ocorrencias",)
     assert result.audit.evidence["conflicts"]
-    assert json.loads(backend.calls[0][1])["resumos_autorizados"] == [
-        {"candidate_ref": "c1", "payment_date": None, "amount_cents": None}
-    ]
+    payload = json.loads(backend.calls[0][1])
+    assert payload["resumos_autorizados"] == [] and payload["referencias"]["pagamentos"] == ["c1"]
 
 
 def test_failed_query_and_unverified_evidence_cannot_produce_send(snapshot, monkeypatch):

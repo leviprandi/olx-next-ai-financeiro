@@ -5,7 +5,7 @@ from typing import Self
 
 from pydantic import model_validator
 
-from .interpretation import Contract, Text
+from .interpretation import Clue, Contract, Text
 
 
 class AuthorizationStatus(StrEnum):
@@ -40,7 +40,6 @@ class DecisionReason(StrEnum):
     CONFLICT = "CONFLITO_FINANCEIRO"
     QUALITY = "QUALIDADE_INSUFICIENTE"
     TECHNICAL_FAILURE = "FALHA_TECNICA"
-    OPERATIONAL_RESTRICTION = "RESTRICAO_OPERACIONAL"
 
 
 class EvaluationReferences(Contract):
@@ -68,9 +67,15 @@ class DecisionResult(Contract):
     reason: DecisionReason
     rule: Text | None = None
     references: EvaluationReferences
+    clarification_field: Clue | None = None
 
     @model_validator(mode="after")
     def allowed_reference_shape(self) -> Self:
+        if self.clarification_field is not None and (
+            self.action != Action.CLARIFY
+            or self.clarification_field not in (Clue.SUPPLIER, Clue.DATE, Clue.AMOUNT)
+        ):
+            raise ValueError("campo de esclarecimento inválido")
         if self.action == Action.SEND:
             if self.references.file is None or self.reason != DecisionReason.AUTHORIZED:
                 raise ValueError("envio exige autorização e via rastreável")

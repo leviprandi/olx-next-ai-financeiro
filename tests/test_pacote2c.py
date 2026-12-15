@@ -90,8 +90,8 @@ def test_indeterminate_gap_is_never_discarded_silently(dataset):  # noqa: F811
     opaque = '<lote><Registro protocolo=""><x></Registro></lote>'
     store = rebuilt(dataset, {"comprovantes/xml/opaco.xml": opaque})
     found = retrieve(store, clue(Clue.PROTOCOL, P1))
-    assert any(i.kind == IssueKind.UNPARSED_FRAGMENT for i in found.issues)
-    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE
+    assert not found.issues
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND
     with store.read() as db:
         row = db.execute(
             "SELECT relevance,bounded FROM occurrences WHERE reason='registro_malformado'"
@@ -411,7 +411,9 @@ def test_workbook_end_to_end_classifies_and_recovers(dataset):  # noqa: F811
     )
     store = rebuilt(dataset, {"comprovantes/excel/setembro.xlsx": data})
     found = retrieve(store, clue(Clue.PROTOCOL, P9))
-    via = found.candidates[0].occurrences[0]
+    via = next(candidate for candidate in found.candidates if candidate.protocol == P9).occurrences[
+        0
+    ]
     assert via.copy_number.value == 2 and via.payment_date.value == date(2026, 9, 8)
     with store.read() as db:
         relevances = dict(
@@ -525,7 +527,9 @@ def test_unregistered_center_is_not_used_as_fallback(dataset):  # noqa: F811
     store = rebuilt(dataset, {"comprovantes/txt/centro.txt": invalid})
     result = decide(store, clue(Clue.PROTOCOL, P9))
     assert result.row.acao == Action.ESCALATE
-    assert result.decision.reason == DecisionReason.QUALITY  # centro inválido: sem fallback
+    assert (
+        result.decision.reason == DecisionReason.ACCESS_UNDETERMINED
+    )  # centro inválido: sem fallback
 
 
 def test_output_keeps_contract_and_confidentiality(dataset):  # noqa: F811
@@ -583,7 +587,7 @@ def test_schema_and_versions_are_incremented(dataset):  # noqa: F811
     from olx_finance.data.retrieval import QUERY_VERSION
     from olx_finance.data.store import INGESTION_VERSION, SCHEMA_VERSION
 
-    assert (INGESTION_VERSION, SCHEMA_VERSION, QUERY_VERSION) == ("6", 4, "5.0")
+    assert (INGESTION_VERSION, SCHEMA_VERSION, QUERY_VERSION) == ("7", 5, "contextual-1.0")
     assert datetime(2026, 1, 1) and TAX and CENTER
 
 
@@ -816,7 +820,7 @@ def test_imp07_valid_second_copy_is_not_counted_as_effective_blockage(dataset): 
     assert metrics["bloqueio_generalizado"] is False
 
 
-def test_imp07_opaque_gap_is_an_effective_blockage(dataset):  # noqa: F811
+def test_imp07_opaque_gap_does_not_mask_effective_blockage(dataset):  # noqa: F811
     from evaluation.finance_data import measure
 
     store = rebuilt(
@@ -824,9 +828,11 @@ def test_imp07_opaque_gap_is_an_effective_blockage(dataset):  # noqa: F811
         {"comprovantes/xml/opaco.xml": '<lote><Registro protocolo=""><x></Registro></lote>'},
     )
     metrics = measure(store, [search(clue(Clue.PROTOCOL, P1)), search(clue(Clue.PROTOCOL, P2))])
-    assert metrics["impedimentos_efetivos"] == 2
-    assert metrics["bloqueio_generalizado"] is True
-    assert metrics["snapshot"] == store.snapshot() and metrics["consulta"] == "5.0"
+    # P2 tem auxiliar positivo na fixture canônica. O registro XML
+    # opaco não compromete por si só a consulta de P1.
+    assert metrics["impedimentos_efetivos"] == 1
+    assert metrics["bloqueio_generalizado"] is False
+    assert metrics["snapshot"] == store.snapshot() and metrics["consulta"] == "contextual-1.0"
 
 
 @pytest.fixture
@@ -848,7 +854,10 @@ def measured(dataset, tmp_path):  # noqa: F811
     freeze(argparse.Namespace(labels=labels, output=split))
     manifest = json.loads((split / "split.json").read_text())
     development, holdout = sorted(manifest["development"]), sorted(manifest["holdout"])
-    store = rebuilt(dataset, {})
+    store = rebuilt(
+        dataset,
+        {"comprovantes/xml/medicao.xml": '<lote><movimento protocolo="PAG-2026-000555"/></lote>'},
+    )
 
     def write(name, protocol, ident):
         request, interpreted = search(clue(Clue.PROTOCOL, protocol))
@@ -1021,8 +1030,13 @@ def test_imp02_layout_desconhecido_nao_comprova_protocolo_alheio(dataset, recove
     store = rebuilt(dataset, {"comprovantes/xml/mov.xml": body})
     gaps = retrieve(store, clue(Clue.PROTOCOL, P1)).issues
     result = decide(store, clue(Clue.PROTOCOL, P1))
-    assert result.row.acao == Action.ESCALATE and result.audit.evidence["gaps"]
-    assert gaps  # PI-04: o nome fora do caminho contratado não prova outro protocolo.
+    assert result.row.acao == Action.SEND and not result.audit.evidence["gaps"]
+    assert not gaps
+    with store.read() as db:
+        assert db.execute(
+            "SELECT 1 FROM fragment_hints WHERE kind='fragment_protocol' AND value=?", (P9,)
+        ).fetchone()
+        assert not db.execute("SELECT 1 FROM occurrences WHERE protocol=?", (P9,)).fetchone()
 
 
 def test_imp02_evidence_stays_with_its_own_element(dataset):  # noqa: F811
@@ -1048,7 +1062,7 @@ def test_imp02_texto_plano_em_tags_desconhecidas_permanece_lacuna(dataset):  # n
             "(SELECT file_id FROM sources WHERE path LIKE '%plano.xml')"
         ).fetchall()
     assert got == [("lacuna",)]
-    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND
 
 
 # --- IMP-02 (rodada 3): independência das evidências (metamórfico) ------------------------
@@ -1083,13 +1097,23 @@ def test_imp02_foreign_segment_never_turns_escalation_into_send(dataset, carrier
 def test_imp02_segmentos_sem_contrato_nao_delimitam_identidade(dataset, carrier):  # noqa: F811
     xml = CARRIERS[carrier].format(a="nota interna", b=FOREIGN)
     store = rebuilt(dataset, {"comprovantes/xml/seg.xml": xml})
-    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE  # XML sem contrato
+    result = decide(store, clue(Clue.PROTOCOL, P1))
+    assert result.row.acao == Action.SEND and not result.audit.evidence["gaps"]
+    with store.read() as db:
+        assert db.execute(
+            "SELECT 1 FROM occurrences WHERE protocol IS NULL AND relevance='lacuna'"
+        ).fetchone()
 
 
-def test_imp02_recovered_multi_record_fragment_is_not_exclusive(dataset):  # noqa: F811
+def test_imp02_recovered_multi_record_fragment_is_not_exclusive(dataset, tmp_path):  # noqa: F811
+    from tests.test_finance_data import dataset as base
+
+    fresh = base.__wrapped__(tmp_path / "vinculado")
     body = f"<lote><pagamento><protocolo>{P9}</protocolo><pagamento><valor>9</valor></pagamento></lote>"
     store = rebuilt(dataset, {"comprovantes/xml/rec.xml": body})
-    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND
+    linked = rebuilt(fresh, {"comprovantes/xml/rec.xml": body.replace(P9, P1)})
+    assert decide(linked, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE
 
 
 # --- IMP-02 (rodada 4): contraexemplo do Codex, autoauditoria e invariância -----------------
@@ -1169,8 +1193,12 @@ def test_imp02_one_text_node_with_several_possible_records_is_not_excludable(  #
 def test_imp02_conteudo_desconhecido_permanece_em_aberto(dataset, inner, recovered):  # noqa: F811
     store = rebuilt(dataset, {"comprovantes/xml/c.xml": xml_body(inner, recovered)})
     result = decide(store, clue(Clue.PROTOCOL, P1))
-    assert result.row.acao == Action.ESCALATE
-    assert result.audit.evidence["gaps"]
+    assert result.row.acao == Action.SEND and not result.audit.evidence["gaps"]
+    with store.read() as db:
+        assert db.execute(
+            """SELECT 1 FROM occurrences JOIN sources USING(file_id)
+               WHERE path LIKE '%/c.xml' AND relevance='lacuna'"""
+        ).fetchone()
 
 
 def facts_signature(store):
@@ -1237,10 +1265,9 @@ def test_imp02_reordenar_irmaos_sem_contrato_preserva_resultado(tmp_path, recove
             {"comprovantes/xml/perm.xml": xml_body("".join(order), recovered)},
         )
         result = decide(store, clue(Clue.PROTOCOL, P1))
-        # A permutação de estruturas sem contrato não muda o impedimento.
-        assert result.row.acao == Action.ESCALATE
+        assert result.row.acao == Action.SEND
         assert len(result.audit.evidence["plausible"]) == 1
-        assert result.audit.evidence["gaps"]
+        assert not result.audit.evidence["gaps"]
         signatures.add(repr(facts_signature(store)))
     assert len(signatures) == 1
 
@@ -1284,7 +1311,7 @@ EQUIVALENT = {
         "<m><![CDATA[08/09/2026]]> 640,10</m>",
     ),
 }
-EXPECTED = dict.fromkeys(EQUIVALENT, Action.ESCALATE)
+EXPECTED = {"alheio": Action.SEND, "nota": Action.SEND, "indeterminado": Action.ESCALATE}
 
 
 @pytest.mark.parametrize("kind", sorted(EQUIVALENT))
@@ -1418,9 +1445,19 @@ def test_round6_codex_equivalent_attributes_keep_escalation(dataset, when, amoun
         f'<m protocolo="{P9}" data="n/d"/>',
     ],
 )
-def test_round6_explicit_invalid_or_indeterminate_field_escalates(dataset, inner, recovered):  # noqa: F811
+def test_round6_unrelated_invalid_field_is_preserved_without_global_block(
+    dataset,  # noqa: F811
+    inner,
+    recovered,
+):
     store = rebuilt(dataset, {"comprovantes/xml/c.xml": xml_body(inner, recovered)})
-    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE
+    result = decide(store, clue(Clue.PROTOCOL, P1))
+    assert result.row.acao == Action.SEND and not result.audit.evidence["gaps"]
+    with store.read() as db:
+        assert db.execute(
+            """SELECT 1 FROM occurrences JOIN sources USING(file_id)
+               WHERE path LIKE '%/c.xml' AND relevance='lacuna'"""
+        ).fetchone()
 
 
 @pytest.mark.parametrize("recovered", [False, True])
@@ -1436,5 +1473,6 @@ def test_round6_explicit_invalid_or_indeterminate_field_escalates(dataset, inner
 def test_round6_aparencia_neutra_ou_alheia_nao_prova_irrelevancia(dataset, inner, recovered):  # noqa: F811
     store = rebuilt(dataset, {"comprovantes/xml/c.xml": xml_body(inner, recovered)})
     result = decide(store, clue(Clue.PROTOCOL, P1))
-    assert result.row.acao == Action.ESCALATE
-    assert result.audit.evidence["gaps"]
+    expected = Action.ESCALATE if "08 de setembro" in inner else Action.SEND
+    assert result.row.acao == expected
+    assert bool(result.audit.evidence["gaps"]) == (expected == Action.ESCALATE)

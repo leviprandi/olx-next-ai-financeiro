@@ -15,10 +15,35 @@ NEUTRAL_REASONS = frozenset(("aba_vazia", "arquivo_vazio", "linha_total"))
 # Só nos valores de um campo de protocolo já identificado pelo layout.
 # O marcador e o ano ancoram o rastro de sequência parcial. Se o dano
 # atingir o início do marcador, só serve o restante integral do campo.
-PROTOCOL_TRACE = re.compile(r"PAG[ ._/-]*([0-9]{4})[ ._/-]*([0-9]{1,6})", re.ASCII | re.IGNORECASE)
-PROTOCOL_TAIL = re.compile(
-    r"(?:AG|G)?[ ._/-]*([0-9]{4})[ ._/-]*([0-9]{6})", re.ASCII | re.IGNORECASE
+# Marcadores danificados só valem em campo de identidade já mapeado.
+PROTOCOL_TRACE = re.compile(
+    r"(?:PAG|(?<![A-Z])(?:AG|G|PA|PG|P))[ ._/-]*([0-9]{4})[ ._/-]*([0-9]{1,6})(?![0-9])",
+    re.ASCII | re.IGNORECASE,
 )
+PROTOCOL_TAIL = re.compile(r"[ ._/-]*([0-9]{4})[ ._/-]*([0-9]{6})", re.ASCII)
+FRAGMENT_PROTOCOL = re.compile(r"(?<![\w])PAG[ ._/-]*[0-9]{4}[ ._/-]*[0-9]{6}(?![0-9])", re.I)
+FRAGMENT_DATE = re.compile(
+    r"(?<![\w/-])(?:[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}|"
+    r"[0-9]{2}[-/][0-9]{2}[-/][0-9]{4}|[0-9]{8}|"
+    r"[0-9]{1,2}(?: de |[ /.-])[a-zç]+(?: de |[ /.-])[0-9]{4})(?![\w/-])",
+    re.I,
+)
+FRAGMENT_AMOUNT = re.compile(r"(?<![\w/-])[+-]?[0-9]+[.,][0-9]{1,2}(?![\w/-])")
+
+
+def fragment_observations(fragment: str, *, structural_date: bool = False):
+    """Pistas de trechos não mapeados, preservadas sem promover campos a fatos."""
+    for match in FRAGMENT_PROTOCOL.finditer(fragment):
+        for _, token in identity_traces(match[0], None):
+            yield "fragment_protocol", token
+    if structural_date or FRAGMENT_AMOUNT.search(fragment):
+        for match in FRAGMENT_DATE.finditer(fragment):
+            literal = match[0]
+            try:
+                day = norm.payment_date(literal)
+            except ValueError:
+                continue
+            yield "fragment_date", day.isoformat()
 
 
 def _xml_protocol_nodes(original: str | None) -> tuple:
@@ -94,7 +119,7 @@ def identity_traces(protocol, tax_id, *, xml_duplicate=False):
             continue
         compatible = unicodedata.normalize("NFKC", value)
         standardized = "".join(
-            "-" if unicodedata.category(char) == "Pd" or char == "−" else char
+            "-" if unicodedata.category(char) in ("Pd", "Cf") or char == "−" else char
             for char in compatible
         )
         probe = " ".join(standardized.split())

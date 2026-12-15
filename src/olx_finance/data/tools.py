@@ -24,9 +24,9 @@ from .retrieval import (
     Criterion,
     candidate_ids,
     hydrate,
+    observable_defects,
     partial_candidates,
     query_parameters,
-    relevant_gaps,
     resolve_names,
     verify_xml_duplicate,
 )
@@ -196,9 +196,7 @@ class BoundFinancialTools:
         with self.retrieval.store.read() as db:
             self._snapshot(db)
             ids = candidate_ids(db, criteria) | partial_candidates(db, criteria)
-            gap_ids, auxiliary, source_issues = relevant_gaps(
-                db, criteria, ids, inventory=self.retrieval.open_protocols
-            )
+            gap_ids, auxiliary, source_issues = observable_defects(db, criteria, ids)
             candidates, issues = hydrate(db, ids | auxiliary, gap_ids)
         issues = tuple({item.issue_id: item for item in (*issues, *source_issues)}.values())
         for candidate in candidates:

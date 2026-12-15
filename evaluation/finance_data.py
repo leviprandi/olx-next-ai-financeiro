@@ -11,14 +11,12 @@ from pathlib import Path
 
 from evaluation.private_run import external_path
 from olx_finance.contracts.interpretation import InterpretedRequest
-from olx_finance.contracts.policy import AuthorizationStatus
 from olx_finance.contracts.request import Request
 from olx_finance.contracts.retrieval import CoverageStatus, IssueKind
-from olx_finance.contracts.verification import IdentificationStatus, InvestigationReason
+from olx_finance.contracts.verification import IdentificationStatus
 from olx_finance.data.directory import SQLiteOrgDirectory
 from olx_finance.data.retrieval import QUERY_VERSION, SQLiteRetrieval
 from olx_finance.data.store import FinancialStore, build, check_integrity, snapshot_id
-from olx_finance.policy.authorization import CandidateAuthorizer
 from olx_finance.policy.verifier import DeterministicVerifier, VerificationError
 
 SYSTEMIC_SHARE = 0.5
@@ -132,9 +130,7 @@ def measure(store, cases):
     retrieval = SQLiteRetrieval(store)
     directory = SQLiteOrgDirectory(store)
     verifier = DeterministicVerifier(directory)
-    authorizer = CandidateAuthorizer(directory, verifier)
     metrics = Counter()
-    por_classe = {strength: Counter() for strength in ("A", "B", "C")}
     with store.read() as db:
         snapshot_gaps = {
             ident
@@ -144,8 +140,8 @@ def measure(store, cases):
             )
         }
         all_fragments = len(snapshot_gaps)
-        t4 = db.execute(
-            "SELECT count(*) FROM occurrences WHERE relevance='nao_financeiro'"
+        without_protocol = db.execute(
+            "SELECT count(*) FROM occurrences WHERE protocol IS NULL AND relevance!='nao_financeiro'"
         ).fetchone()[0]
         for request, interpretation in cases:
             found = retrieval.retrieve_in_snapshot(db, request, interpretation)
@@ -154,36 +150,11 @@ def measure(store, cases):
             except VerificationError:
                 identification = None
             outcome = identification.status.value if identification else "verificacao_impossivel"
-            strength = (
-                identification.initial_class
-                if identification
-                else verifier.initial_class(request, interpretation)
-            )
-            por_classe[strength]["pedidos"] += 1
             if identification:
-                historico = any(i.kind == IssueKind.HISTORICAL_UNCERTAINTY for i in found.issues)
-                indicators = {
-                    "pedidos_t1": bool(identification.gap_ids or identification.conflict_ids),
-                    "pedidos_t2": bool(identification.leads),
-                    "pedidos_com_risco_historico": historico,
-                    "pedidos_com_t3_elegivel_na_identificacao": bool(identification.residual_ids),
-                }
-                if identification.residual_ids:
-                    selected = next(
-                        c
-                        for c in found.candidates
-                        if c.candidate_id == identification.selected_candidate_id
-                    )
-                    auth = authorizer.authorize(request, selected, found)
-                    indicators["pedidos_com_t3_e_autorizacao_deterministica"] = (
-                        auth.status == AuthorizationStatus.ALLOWED
-                        and not any(
-                            lead.reason == InvestigationReason.OCCURRENCE_DISAGREEMENT
-                            for lead in identification.leads
-                        )
-                    )
-                metrics.update(indicators)
-                por_classe[strength].update(indicators)
+                metrics["pedidos_com_impedimento_observavel"] += bool(
+                    identification.gap_ids or identification.conflict_ids
+                )
+                metrics["pedidos_com_hipotese_investigavel"] += bool(identification.leads)
             metrics[f"identificacao_{outcome}"] += 1
             metrics["impedimentos_efetivos"] += outcome in (
                 IdentificationStatus.INCONCLUSIVE_DEFECT.value,
@@ -193,7 +164,7 @@ def measure(store, cases):
                 {
                     i.issue_id
                     for i in found.issues
-                    if i.kind not in (IssueKind.MATERIAL_CONFLICT, IssueKind.HISTORICAL_UNCERTAINTY)
+                    if i.kind not in (IssueKind.MATERIAL_CONFLICT, IssueKind.VERIFIED_DUPLICATE)
                 }
             )
             scoped = next(item for item in found.coverage if item.query == "lacunas")
@@ -212,7 +183,7 @@ def measure(store, cases):
             )
             scoped_snapshot_gaps = len(snapshot_gaps.intersection(scoped.issue_ids))
             metrics["pedidos_em_que_escopo_excluiu_lacunas"] += scoped_snapshot_gaps < all_fragments
-            metrics["pedidos_sem_lacuna_relevante_com_lacuna_global"] += (
+            metrics["pedidos_sem_lacuna_relevante_com_defeitos_no_snapshot"] += (
                 with_scope == 0 < all_fragments
             )
             metrics["lacunas_excluidas_por_pedido_somadas"] += all_fragments - scoped_snapshot_gaps
@@ -228,8 +199,7 @@ def measure(store, cases):
         }
     return dict(metrics) | {
         "lacunas_no_snapshot": all_fragments,
-        "ocorrencias_t4_metadados_snapshot": t4,
-        "classes_iniciais": {key: dict(value) for key, value in por_classe.items()},
+        "ocorrencias_sem_protocolo_verificado": without_protocol,
         "fracao_pedidos_com_lacuna_relevante": relevant,
         "fracao_pedidos_com_impedimento_efetivo": share,
         "consulta": QUERY_VERSION,

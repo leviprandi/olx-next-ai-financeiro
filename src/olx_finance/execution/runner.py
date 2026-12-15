@@ -8,12 +8,12 @@ from pathlib import Path
 
 from olx_finance.agent.pipeline import AgentPipeline, Processed
 from olx_finance.contracts.interpretation import InterpretedRequest
-from olx_finance.contracts.policy import CSV_HEADER, Action, PredictionRow
+from olx_finance.contracts.policy import CSV_HEADER, PredictionRow
 from olx_finance.contracts.request import Request
-from olx_finance.output.templates import draft, to_row
+from olx_finance.output.templates import draft, to_row, validate_draft_shape
 from olx_finance.policy.clues import Clues
 from olx_finance.policy.decision import technical_failure
-from olx_finance.policy.mode import OperationalMode, resolve_mode
+from olx_finance.policy.mode import resolve_mode
 
 from .store import ConfigurationMismatch, ExecutionStore, StoredResult
 
@@ -98,10 +98,8 @@ def _audit(processed: Processed) -> dict:
 
 def export_csv(store: ExecutionStore, expected_ids: set[str], destination: Path) -> int:
     """Valida IDs (sem faltas/extras/duplicatas) e linhas antes de escrever, em UTF-8."""
-    mode = resolve_mode(store.mode)
+    resolve_mode(store.mode)
     results = store.results()
-    if mode == OperationalMode.CONTINGENCY and any(item.acao == Action.SEND for item in results):
-        raise ExportError("resultado_com_envio_em_contingencia")
     ids = [r.request_id for r in results]
     if len(ids) != len(set(ids)):
         raise ExportError("IDs duplicados")
@@ -121,6 +119,11 @@ def export_csv(store: ExecutionStore, expected_ids: set[str], destination: Path)
                 "resposta_rascunho": item.resposta_rascunho,
             },
             strict=False,
+        )
+        validate_draft_shape(
+            row.resposta_rascunho,
+            row.acao,
+            forbidden=(*row.Protocolo.split(" | "), row.Arquivo),
         )
         writer.writerow(row.model_dump(mode="json").values())
     destination.write_text(buffer.getvalue(), encoding="utf-8", newline="")

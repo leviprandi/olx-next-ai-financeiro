@@ -1,11 +1,11 @@
 from enum import StrEnum
-from typing import Literal, Protocol, Self
+from typing import Protocol, Self
 
 from pydantic import model_validator
 
 from .interpretation import Contract, InterpretedRequest, Text
 from .request import Request
-from .retrieval import IssueKind, RetrievalResult
+from .retrieval import RetrievalResult
 
 
 class IdentificationStatus(StrEnum):
@@ -54,13 +54,11 @@ class IdentificationResult(Contract):
     snapshot: Text
     status: IdentificationStatus
     plausible_candidate_ids: tuple[Text, ...]
-    proven_boundary: bool
+    proven_boundary: bool  # Busca pertinente executada, sem impedimento material conhecido.
     selected_candidate_id: Text | None = None
     selected_occurrence_id: Text | None = None
     effective_center: EffectiveCenter
     gap_ids: tuple[Text, ...] = ()
-    residual_ids: tuple[Text, ...] = ()
-    initial_class: Literal["A", "B", "C"] = "C"
     conflict_ids: tuple[Text, ...] = ()
     leads: tuple[InvestigationLead, ...] = ()
 
@@ -71,15 +69,13 @@ class IdentificationResult(Contract):
             raise ValueError("candidatos plausíveis repetidos")
         if self.status == IdentificationStatus.IDENTIFIED:
             if not self.proven_boundary or candidates != (self.selected_candidate_id,):
-                raise ValueError("identificação exige candidato único e delimitação demonstrada")
+                raise ValueError("identificação exige candidato único e busca suficiente")
         elif (
             self.selected_candidate_id is not None
             or self.selected_occurrence_id is not None
             or self.effective_center.center_id is not None
         ):
             raise ValueError("seleção ou centro efetivo exige identificação")
-        if self.residual_ids and self.status != IdentificationStatus.IDENTIFIED:
-            raise ValueError("risco residual elegível exige identificação positiva")
         if self.status == IdentificationStatus.CONCLUSIVE_ABSENCE:
             if candidates or not self.proven_boundary or self.gap_ids or self.conflict_ids:
                 raise ValueError("ausência conclusiva exige escopo pesquisado e sem impedimento")
@@ -98,11 +94,8 @@ class IdentificationResult(Contract):
         issues = {item.issue_id for item in retrieval.issues}
         if not set(self.plausible_candidate_ids) <= candidates.keys():
             raise ValueError("candidato sem evidência disponível")
-        if not set(self.gap_ids + self.conflict_ids + self.residual_ids) <= issues:
+        if not set(self.gap_ids + self.conflict_ids) <= issues:
             raise ValueError("defeito sem evidência disponível")
-        issue_kinds = {item.issue_id: item.kind for item in retrieval.issues}
-        if any(issue_kinds[item] != IssueKind.HISTORICAL_UNCERTAINTY for item in self.residual_ids):
-            raise ValueError("risco residual sem o tipo de incerteza correspondente")
         if self.selected_occurrence_id is not None:
             selected = candidates[self.selected_candidate_id]
             if self.selected_occurrence_id not in {

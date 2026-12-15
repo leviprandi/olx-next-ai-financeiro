@@ -153,3 +153,7 @@ código e fixtures sintéticas. O candidato executa a validação privada.
 ## PI-R v1.1 — resolução contextual e contingência
 
 O Codex implementou e verificou o candidato em DEV com fixtures sintéticas. A ratificação de 15/12/2026 condiciona a entrega à auditoria independente por modo com Claude Code e à avaliação posterior pelo candidato. A base reprovada PI-04 e os reprodutores históricos ficam preservados. O [registro técnico](15_pi_r.md) descreve a cobertura, o risco residual, a restrição operacional e os comandos de reprodução.
+
+### Atendimento contextual em DEV (15/12/2026)
+
+Codex implementou a decisão por evidências observáveis com fixtures sintéticas e o Qwen local em loopback. Claude Code Opus, esforço alto, recebe o candidato congelado para uma auditoria final independente. O perfil mantém as três decisões e a execução do runner em DEV. [Registro técnico](17_atendimento_contextual.md)
