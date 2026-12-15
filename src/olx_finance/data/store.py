@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import tempfile
 from contextlib import contextmanager
@@ -24,13 +25,14 @@ from olx_finance.contracts.retrieval import (
     SourceState,
 )
 
+from . import fragments
 from . import normalize as norm
 from .catalog import catalog, requester_context
 from .parsers import Record, gap, txt, xml
 from .workbook import excel
 
-SCHEMA_VERSION = 1
-INGESTION_VERSION = "2"
+SCHEMA_VERSION = 2
+INGESTION_VERSION = "3"
 MAX_FILE = 96 * 1024 * 1024
 PARSERS = {".xml": xml, ".txt": txt, ".xlsx": excel}
 DIRECTORIES = {"xml": ".xml", "txt": ".txt", "excel": ".xlsx"}
@@ -81,6 +83,10 @@ CREATE TABLE occurrences (
     facts TEXT NOT NULL CHECK (json_valid(facts)),
     raw TEXT NOT NULL CHECK (json_valid(raw)),
     reason TEXT,
+    relevance TEXT NOT NULL CHECK (
+        relevance IN ('financeiro','auxiliar','fragmento','lacuna','nao_financeiro')
+    ),
+    bounded INTEGER NOT NULL CHECK (bounded IN (0,1)),
     UNIQUE (file_id, position),
     CHECK (state='quarentena' OR candidate_id IS NOT NULL),
     CHECK (state!='quarentena' OR reason IS NOT NULL),
@@ -101,6 +107,17 @@ CREATE INDEX occurrence_date ON occurrences(payment_date);
 CREATE INDEX occurrence_amount ON occurrences(amount_cents);
 CREATE INDEX occurrence_center ON occurrences(cost_center);
 CREATE INDEX occurrence_gaps ON occurrences(reason) WHERE reason IS NOT NULL;
+CREATE INDEX occurrence_fragments ON occurrences(relevance)
+    WHERE parsing IN ('gap','truncated');
+CREATE INDEX occurrence_aux ON occurrences(supplier_id, payment_date, amount_cents)
+    WHERE protocol IS NULL AND candidate_id IS NOT NULL;
+CREATE TABLE fragment_hints (
+    occurrence_id TEXT NOT NULL REFERENCES occurrences(occurrence_id),
+    kind TEXT NOT NULL CHECK (kind IN ('protocol','loose','tax_id')),
+    value TEXT NOT NULL,
+    PRIMARY KEY (occurrence_id, kind, value)
+) STRICT;
+CREATE INDEX fragment_hint_value ON fragment_hints(kind, value);
 CREATE TRIGGER occurrence_protocol_consistency BEFORE INSERT ON occurrences
 WHEN NEW.candidate_id IS NOT NULL AND NEW.protocol IS NOT
     (SELECT protocol FROM payments WHERE candidate_id=NEW.candidate_id)
@@ -191,7 +208,15 @@ def add_issue(
     )
 
 
-def add_record(db, file_id, record: Record, centers: set[str], catalog_available: bool):
+def add_record(
+    db,
+    file_id,
+    record: Record,
+    centers: set[str],
+    catalog_available: bool,
+    *,
+    block_ambiguous: bool = False,
+):
     raw = record.fields
     state = {
         "intact": SourceState.INTACT,
@@ -224,7 +249,15 @@ def add_record(db, file_id, record: Record, centers: set[str], catalog_available
             str, raw.get("name"), norm.name, "nome_normalizado", missing=missing
         ),
         "payment_date": norm.fact(
-            date, raw.get("date"), norm.payment_date, "data_civil", missing=missing
+            date,
+            raw.get("date"),
+            lambda value: norm.payment_date(
+                value, century=record.century, block_ambiguous=block_ambiguous
+            ),
+            "data_civil_ano_curto_seculo_2000"
+            if record.century and re.search(r"[/.-][0-9]{2}\s*$", str(raw.get("date") or ""))
+            else "data_civil",
+            missing=missing,
         ),
         "amount_cents": norm.fact(
             int,
@@ -261,8 +294,23 @@ def add_record(db, file_id, record: Record, centers: set[str], catalog_available
         if protocol is None:
             reason = "protocolo_nao_verificado"
             state = SourceState.QUARANTINED
+    gapped = record.state in ("gap", "truncated")
+    bounded = record.state == "gap" and record.fragment is not None
+    hints = fragments.extract(
+        " ".join(
+            [record.fragment or "", *(str(v) for v in raw.values() if isinstance(v, str))]
+        )
+        if gapped
+        else None
+    )
+    if not gapped:
+        relevance = "financeiro" if protocol else "auxiliar"
+    elif record.relevance:
+        relevance = record.relevance
+    else:
+        relevance = fragments.classify(record.reason, bounded, record.fragment, hints)
     db.execute(
-        "INSERT INTO occurrences VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO occurrences VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             occurrence_id,
             file_id,
@@ -276,10 +324,28 @@ def add_record(db, file_id, record: Record, centers: set[str], catalog_available
                 for item in fields.values()
             ),
             packed({key: item.model_dump(mode="json") for key, item in fields.items()}),
-            packed({key: getattr(value, "original", value) for key, value in raw.items()}),
+            packed(
+                {key: getattr(value, "original", value) for key, value in raw.items()}
+                | ({"fragmento": record.fragment} if record.fragment is not None else {})
+            ),
             reason,
+            relevance,
+            int(bounded),
         ),
     )
+    if gapped:
+        db.executemany(
+            "INSERT INTO fragment_hints VALUES (?,?,?)",
+            (
+                (occurrence_id, kind, value)
+                for kind, values in (
+                    ("protocol", hints.protocols),
+                    ("loose", hints.loose),
+                    ("tax_id", hints.tax_ids),
+                )
+                for value in sorted(values)
+            ),
+        )
     ref = source_ref(file_id, record.position, state)
     if record.reason:
         add_issue(
@@ -412,9 +478,13 @@ def inventory_source(db, root, kind, path, extension, encodings):
                 if kind == "txt"
                 else PARSERS[extension](data)
             )
+            records = list(records)
+            ambiguous = undetermined_convention(records)
             count = 0
             for record in records:
-                add_record(db, file_id, record, centers, bool(centers))
+                add_record(
+                    db, file_id, record, centers, bool(centers), block_ambiguous=ambiguous
+                )
                 count += 1
             if not count:
                 add_record(
@@ -425,6 +495,18 @@ def inventory_source(db, root, kind, path, extension, encodings):
         add_issue(db, IssueKind.SOURCE_UNAVAILABLE, type(error).__name__, source=ref)
     finally:
         db.execute("RELEASE arquivo")
+
+
+def undetermined_convention(records) -> bool:
+    """Dia/mês indeterminado: o mesmo arquivo prova as duas ordens, não uma única anomalia."""
+    day_first = month_first = False
+    for record in records:
+        parts = norm.separated_parts(str(record.fields.get("date") or ""))
+        if parts:
+            first, second = parts
+            day_first |= first > 12 >= second
+            month_first |= second > 12 >= first
+    return day_first and month_first
 
 
 def conflicts(db):

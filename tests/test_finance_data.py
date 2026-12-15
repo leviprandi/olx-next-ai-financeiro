@@ -293,11 +293,22 @@ def test_excel_header_dimension_numeric_formula_external_links():
 def test_unknown_gap_and_compatible_orphan_never_become_false_uniqueness(dataset):
     root, destination = dataset
     (root / "comprovantes/xml/filhos.xml").write_text(f"<lote>{v1(P3, amount='30.00')}<Registro")
+    (root / "comprovantes/txt/compativel.txt").write_text(
+        HEADER
+        + "\n"
+        + line("", amount="150,00", date="18/09/2026", name="Bosque Lunar", tax=TAX_OTHER),
+        encoding="utf-8",
+    )
     build(root, destination)
     store = FinancialStore(destination)
     retrieval = SQLiteRetrieval(store)
     result = retrieval.retrieve(*search(clue(Clue.PROTOCOL, P2), clue(Clue.AMOUNT, "150,00")))
-    orphan = next(candidate for candidate in result.candidates if candidate.protocol is None)
+    # Pacote 2C (A2): o auxiliar de outro fornecedor é incompatível com P2 e sai do escopo;
+    # o auxiliar compatível permanece, sem ser fundido nem promovido a identidade.
+    orphans = [candidate for candidate in result.candidates if candidate.protocol is None]
+    assert len(orphans) == 1
+    orphan = orphans[0]
+    assert orphan.occurrences[0].supplier_id.value == TAX_OTHER
     assert orphan.occurrences[0].protocol.quality == Quality.ORIGINAL_EMPTY
     assert orphan.occurrences[0].source.state == SourceState.QUARANTINED
     assert {item.protocol for item in result.candidates} == {None, P2}
@@ -422,7 +433,19 @@ def test_catalog_and_channels(store):
     assert naive.requester.reference_at.isoformat() == "2026-09-14T01:00:00-03:00"
 
 
-def test_financial_tools_context_and_references(store):
+@pytest.fixture
+def store_with_tail(dataset):
+    """Acrescenta um trecho truncado com o protocolo P1: sem escopo exclusivo, relevante a P1."""
+    root, destination = dataset
+    (root / "comprovantes/xml/cauda.xml").write_text(
+        f'<lote><Registro protocolo="{P1}" data="2026-09-08"', encoding="utf-8"
+    )
+    build(root, destination)
+    return FinancialStore(destination)
+
+
+def test_financial_tools_context_and_references(store_with_tail):
+    store = store_with_tail
     requester = store.requester(Channel.CSV, "um@example.test", REFERENCE)
     request, interpretation = search(
         clue(Clue.SUPPLIER, "Aurora Loja"), clue(Clue.PROTOCOL, P1), requester=requester
@@ -441,7 +464,8 @@ def test_financial_tools_context_and_references(store):
     found = backend.buscar_pagamentos(
         PaymentSearchArgs(protocol=P1, supplier_ref=supplier.evidence_ref), context
     )
-    assert {item.protocol for item in found.candidates} == {P1, None}
+    # Pacote 2C (A2): o auxiliar Aurora de 18/09 contradiz data e valor de P1 e sai do escopo.
+    assert {item.protocol for item in found.candidates} == {P1}
     assert found.coverage[0].required is False
     assert (
         len(backend.consultar_ocorrencias(OccurrenceArgs(candidate_ref=ref), context).occurrences)
@@ -458,13 +482,15 @@ def test_financial_tools_context_and_references(store):
         backend.buscar_pagamentos(PaymentSearchArgs(protocol=P2), context)
 
 
-def test_minimized_false_ambiguity_measure(store):
+def test_minimized_false_ambiguity_measure(store_with_tail):
+    store = store_with_tail
     cases = [
         search(clue(Clue.PROTOCOL, P1), clue(Clue.AMOUNT, "-640,10")),
         search(clue(Clue.PROTOCOL, P2), clue(Clue.AMOUNT, "150,00")),
     ]
     metrics = measure(store, cases)
-    assert metrics["pedidos_com_lacuna_relevante"] == 1
+    # Trecho truncado com token não tem escopo exclusivo: continua relevante a ambos (2C, A1).
+    assert metrics["pedidos_com_lacuna_relevante"] == 2
     # O campo inválido do terceiro protocolo também entra no contrafactual global.
     assert metrics["pedidos_em_que_escopo_excluiu_lacunas"] == 2
     assert metrics["lacunas_excluidas_por_pedido_somadas"] == 3

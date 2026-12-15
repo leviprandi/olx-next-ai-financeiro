@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 from olx_finance.contracts.retrieval import FieldFact, Quality
@@ -39,17 +39,98 @@ def tax_id(value: str) -> str:
     raise ValueError("cnpj")
 
 
-def payment_date(value: str) -> date:
+MONTH_NAMES = {
+    name_: number
+    for number, names in enumerate(
+        (
+            ("jan", "janeiro"),
+            ("fev", "fevereiro"),
+            ("mar", "marco"),
+            ("abr", "abril"),
+            ("mai", "maio"),
+            ("jun", "junho"),
+            ("jul", "julho"),
+            ("ago", "agosto"),
+            ("set", "setembro"),
+            ("out", "outubro"),
+            ("nov", "novembro"),
+            ("dez", "dezembro"),
+        ),
+        1,
+    )
+    for name_ in names
+}
+SEPARATED = re.compile(r"([0-9]{1,2})([/.-])([0-9]{1,2})\2([0-9]{2}|[0-9]{4})")
+TEXTUAL = re.compile(
+    r"([0-9]{1,2})(?: de |[ /.-])+([^\W\d_]{3,9})(?: de |[ /.-])+([0-9]{2}|[0-9]{4})", re.I
+)
+ISO_TIME = re.compile(
+    r"([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.[0-9]{1,9})?)?"
+)
+CENTURY_2000 = 2000
+
+
+class AmbiguousDate(ValueError):
+    """Calendário válido nas duas ordens dia/mês, sob convenção indeterminada."""
+
+
+def _year(text: str, century: int | None) -> int:
+    if len(text) == 4:
+        return int(text)
+    if century is None:
+        raise ValueError("data")
+    return century + int(text)
+
+
+def separated_parts(value: str) -> tuple[int, int] | None:
+    """Primeiro e segundo componentes de DD?MM?AA(AA), usados para sinais de convenção."""
+    if m := SEPARATED.fullmatch(value.strip()):
+        return int(m[1]), int(m[3])
+    return None
+
+
+def payment_date(
+    value: str, *, century: int | None = None, block_ambiguous: bool = False
+) -> date:
+    """Data civil de pagamento. Ano curto exige século explicitamente sustentado pelo layout.
+
+    Instantes com fuso explícito não têm convenção temporal fundamentada e são rejeitados.
+    """
     s = value.strip()
     if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", s):
         return date.fromisoformat(s)
     if re.fullmatch(r"[0-9]{8}", s):
         return datetime.strptime(s, "%Y%m%d").date()
-    if re.fullmatch(r"[0-9]{1,2}/[0-9]{1,2}/[0-9]{4}", s):
-        return datetime.strptime(s, "%d/%m/%Y").date()
-    if m := re.fullmatch(r"([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]00:00:00(?:\.0+)?", s):
+    if m := ISO_TIME.fullmatch(s):
+        hour, minute, second = int(m[2]), int(m[3]), int(m[4] or 0)
+        if hour > 23 or minute > 59 or second > 59:
+            raise ValueError("data")
         return date.fromisoformat(m[1])
+    if m := SEPARATED.fullmatch(s):
+        first, second = int(m[1]), int(m[3])
+        if block_ambiguous and first <= 12 and second <= 12 and first != second:
+            raise AmbiguousDate("data_ambigua")
+        return date(_year(m[4], century), second, first)
+    if m := TEXTUAL.fullmatch(s):
+        month = MONTH_NAMES.get(name(m[2]))
+        if month is None:
+            raise ValueError("data")
+        return date(_year(m[3], century), month, int(m[1]))
     raise ValueError("data")
+
+
+def serial_date(serial: Decimal, *, epoch_1904: bool) -> date:
+    """Data civil de um serial Excel. A fração de dia é descartada sem arredondar."""
+    if not serial.is_finite():
+        raise ValueError("data")
+    day = int(serial.to_integral_value(rounding="ROUND_FLOOR"))
+    if epoch_1904:
+        if not 0 <= day <= 2957003:
+            raise ValueError("data")
+        return date(1904, 1, 1) + timedelta(days=day)
+    if not 1 <= day <= 2958465 or day == 60:
+        raise ValueError("data")
+    return date(1899, 12, 31) + timedelta(days=day - (1 if day > 60 else 0))
 
 
 def decimal_cents(value: Decimal) -> int:
@@ -84,9 +165,33 @@ def fixed_amount(value: str) -> int:
     return int(value)
 
 
+COPY_TEXT = {
+    "1": 1,
+    "2": 2,
+    "1a via": 1,
+    "2a via": 2,
+    "primeira via": 1,
+    "segunda via": 2,
+    "via 1": 1,
+    "via 2": 2,
+}
+
+
 def copy_number(value: str) -> int:
-    if value.strip() in ("1", "2"):
-        return int(value)
+    """Via 1 ou 2. Numéricos Excel integralmente equivalentes e rótulos exatos; nada além."""
+    if isinstance(value, ExcelNumber):
+        try:
+            number = Decimal(value)
+        except InvalidOperation:
+            raise ValueError("via") from None
+        if number.is_finite() and number in (1, 2) and number == number.to_integral_value():
+            return int(number)
+        raise ValueError("via")
+    text = value.strip()
+    if text in ("1", "2"):
+        return int(text)
+    if (found := COPY_TEXT.get(name(text.replace("ª", "a").replace("º", "a")))) is not None:
+        return found
     raise ValueError("via")
 
 

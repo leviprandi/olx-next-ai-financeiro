@@ -1,0 +1,94 @@
+"""Sinais estruturais de trechos não segmentados, usados só para delimitar relevância.
+
+Um token em trecho livre ou truncado nunca é identidade verificada nem escopo exclusivo:
+os sinais servem para demonstrar incompatibilidade de trechos delimitados e para separar
+conteúdo comprovadamente não financeiro de lacunas relevantes.
+"""
+
+import re
+from dataclasses import dataclass
+
+from . import normalize as norm
+
+LOOSE = re.compile(r"(?<![0-9])([0-9]{4})[^0-9]{0,3}([0-9]{6})(?![0-9])")
+TAX_TOKEN = re.compile(r"(?<![0-9])(?:[0-9]{14}|[0-9]{2}\.[0-9]{3}\.[0-9]{3}/[0-9]{4}-[0-9]{2})(?![0-9])")
+DATE_TOKEN = re.compile(
+    r"(?<![0-9])(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}[/.-][0-9]{1,2}[/.-][0-9]{2,4}|20[0-9]{6})"
+    r"(?![0-9])"
+)
+AMOUNT_TOKEN = re.compile(r"(?<![0-9.,])[+-]?(?:[0-9]{1,3}(?:\.[0-9]{3})+|[0-9]+)[.,][0-9]{2}(?![0-9])")
+
+# Lacunas cujo conteúdo, sem sinal financeiro forte, não pode ocultar um pagamento.
+STRUCTURAL_REASONS = frozenset(
+    {
+        "linha_antes_do_cabecalho",
+        "texto_nao_segmentado",
+        "elemento_desconhecido",
+        "elemento_nao_segmentado",
+        "aba_vazia",
+        "arquivo_vazio",
+    }
+)
+
+NON_FINANCIAL = "nao_financeiro"
+FRAGMENT = "fragmento"
+GAP = "lacuna"
+
+
+@dataclass(frozen=True)
+class Hints:
+    protocols: frozenset[str]
+    loose: frozenset[str]
+    tax_ids: frozenset[str]
+    dated: bool
+    valued: bool
+
+    @property
+    def strong(self) -> bool:
+        return bool(self.protocols or self.loose or self.tax_ids or (self.dated and self.valued))
+
+
+def extract(text: str | None) -> Hints:
+    text = text or ""
+    return Hints(
+        protocols=frozenset(f"PAG-{m[1]}-{m[2]}" for m in norm.PROTO.finditer(text)),
+        loose=frozenset(m[1] + m[2] for m in LOOSE.finditer(text)),
+        tax_ids=frozenset(re.sub(r"\D", "", m[0]) for m in TAX_TOKEN.finditer(text)),
+        dated=bool(DATE_TOKEN.search(text)),
+        valued=bool(AMOUNT_TOKEN.search(text)),
+    )
+
+
+def loose_key(protocol: str) -> str:
+    return protocol.removeprefix("PAG-").replace("-", "")
+
+
+def classify(reason: str | None, bounded: bool, fragment: str | None, hints: Hints) -> str:
+    """Classificação estrutural de uma lacuna; ausência de evidência nunca a descarta."""
+    if hints.strong:
+        return FRAGMENT
+    if reason in STRUCTURAL_REASONS and bounded and fragment is not None:
+        return NON_FINANCIAL
+    return GAP
+
+
+def incompatible(
+    hints_protocols: frozenset[str],
+    hints_loose: frozenset[str],
+    hints_tax: frozenset[str],
+    *,
+    bounded: bool,
+    protocols: frozenset[str] = frozenset(),
+    tax_ids: frozenset[str] = frozenset(),
+) -> bool:
+    """Incompatibilidade demonstrada de um trecho delimitado com protocolo ou CNPJ do pedido.
+
+    Trechos truncados e sem sinal comparável permanecem em aberto.
+    """
+    if not bounded:
+        return False
+    if protocols and (hints_protocols or hints_loose):
+        keys = {loose_key(p) for p in protocols}
+        if not (hints_protocols & protocols) and not (hints_loose & keys):
+            return True
+    return bool(tax_ids and hints_tax and not (hints_tax & tax_ids))

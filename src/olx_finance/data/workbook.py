@@ -1,5 +1,6 @@
 """Leitura XLSX passiva, com inspeção da representação exata das células numéricas."""
 
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -12,8 +13,9 @@ from openpyxl import load_workbook
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
 from openpyxl.utils.datetime import WINDOWS_EPOCH
 
-from .normalize import ExcelNumber, Observed, Unreadable
-from .parsers import Record, gap, headings
+from . import normalize as norm
+from .normalize import ExcelNumber, Observed, Unreadable, serial_date
+from .parsers import HEADINGS, Record, gap
 
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 MAX_EXPANDED = 128 * 1024 * 1024
@@ -141,60 +143,211 @@ def cell_value(cell, evidence: CellEvidence, key: str) -> str | None:
     if key == "date" and raw is not None:
         if isinstance(raw, ExcelNumber) and cell.is_date:
             try:
-                serial = Decimal(raw)
-                if (
-                    not serial.is_finite()
-                    or serial != serial.to_integral_value()
-                    or serial <= 0
-                    or evidence.has_1900_epoch
-                    and serial == 60
-                ):
-                    return Unreadable(raw)
-            except InvalidOperation:
+                day = serial_date(Decimal(raw), epoch_1904=not evidence.has_1900_epoch)
+            except InvalidOperation, ValueError:
                 return Unreadable(raw)
-            return Observed(value, raw)
+            return Observed(day.isoformat(), raw)
         return raw
     return raw if raw is not None else value
 
 
+# Rótulos não financeiros conhecidos: não criam incerteza sobre campos críticos ausentes.
+OTHER_LABELS = frozenset(
+    {
+        "vencimento",
+        "data vencimento",
+        "data de vencimento",
+        "dt vencimento",
+        "descricao",
+        "obs",
+        "observacao",
+        "observacoes",
+        "historico",
+        "banco",
+        "agencia",
+        "status",
+        "situacao",
+        "autenticacao",
+        "codigo autenticacao",
+        "item",
+        "seq",
+        "sequencia",
+    }
+)
+CRITICAL = ("protocol", "date", "amount", "tax_id", "center", "copy")
+ASSIGN_SHARE = 0.9
+HOLD_SHARE = 0.25
+TOTAL = re.compile(r"(?:sub)?totais?\b|soma\b")
+
+
+def worksheet_headings(row) -> list[str | None] | None:
+    """Cabeçalho reconhecido por aliases exatos. Rótulos repetidos são tratados por linha."""
+    columns = [
+        HEADINGS.get(norm.name(cell.value))
+        if isinstance(cell.value, str) and cell.data_type != "f"
+        else None
+        for cell in row
+    ]
+    known = {column for column in columns if column}
+    if sum(1 for column in columns if column) >= 3 and {"protocol", "date", "amount"} & known:
+        return columns
+    return None
+
+
+def accepts(field: str, text: str, cell) -> bool:
+    try:
+        match field:
+            case "protocol":
+                norm.protocol(text)
+            case "tax_id":
+                norm.tax_id(text)
+            case "center":
+                norm.center(text)
+            case "date":
+                return bool(cell.is_date)
+            case "amount":
+                norm.amount(text)
+            case "copy":
+                norm.copy_number(text)
+    except ValueError, ArithmeticError:
+        return False
+    return True
+
+
+def infer_columns(columns, header, rows, numbers):
+    """Campos críticos ausentes do cabeçalho, atribuídos somente por conteúdo estrutural.
+
+    Atribui uma coluna sem alias quando quase todo o seu conteúdo tem o formato exato do
+    campo e nenhuma outra coluna concorre. Se uma coluna sem alias puder conter um campo
+    ausente e a atribuição não for demonstrada, o campo permanece ``Unreadable``.
+    """
+    width = max([len(columns), *(len(row) for _, row in rows)], default=0)
+    unmapped = [
+        index
+        for index in range(width)
+        if index >= len(columns) or not columns[index]
+        if not (
+            index < len(header)
+            and isinstance(header[index].value, str)
+            and norm.name(header[index].value) in OTHER_LABELS
+        )
+    ]
+    present = {column for column in columns if column}
+    assigned, uncertain = {}, set()
+    texts = {}
+    for index in unmapped:
+        cells = [
+            row[index]
+            for _, row in rows
+            if index < len(row) and row[index].value is not None
+        ]
+        texts[index] = [
+            (str(cell_value(cell, numbers, "")), cell)
+            for cell in cells
+            if str(cell_value(cell, numbers, "")).strip()
+        ]
+    for field in CRITICAL:
+        if field in present:
+            continue
+        shares = {}
+        for index, items in texts.items():
+            if items:
+                shares[index] = sum(accepts(field, text, cell) for text, cell in items) / len(
+                    items
+                )
+        strong = [index for index, share in shares.items() if share >= ASSIGN_SHARE]
+        if len(strong) == 1 and field != "copy":
+            assigned[field] = strong[0]
+        elif strong or any(share >= HOLD_SHARE for share in shares.values()):
+            uncertain.add(field)
+    return assigned, uncertain
+
+
+def joined(row) -> str:
+    return " | ".join(str(cell.value) for cell in row if cell.value is not None)
+
+
 def excel(data: bytes) -> Iterator[Record]:
     for title, rows, numbers in sheets(data):
-        columns = None
-        header_row = 0
-        occupied = 0
-        unmapped_header = False
         prefix = f"aba:{title}"
-        for row_number, row in enumerate(rows, 1):
-            if all(cell.value is None for cell in row):
-                continue
-            occupied += 1
-            position = f"{prefix}/linha:{row_number}"
-            labels = headings(cell.value if cell.data_type != "f" else None for cell in row)
+        occupied = [
+            (number, row)
+            for number, row in enumerate(rows, 1)
+            if not all(cell.value is None for cell in row)
+        ]
+        if not occupied:
+            yield gap(prefix, "xlsx", "aba_vazia", fragment="")
+            continue
+        blocks = []
+        for number, row in occupied:
+            labels = worksheet_headings(row)
             if labels is not None:
-                columns, header_row = labels, row_number
-                unmapped_header = any(
-                    cell.value is not None and not label for cell, label in zip(row, labels)
+                blocks.append((number, row, labels, []))
+            elif blocks:
+                blocks[-1][3].append((number, row))
+            else:
+                yield gap(
+                    f"{prefix}/linha:{number}",
+                    "xlsx",
+                    "linha_antes_do_cabecalho",
+                    fragment=joined(row),
                 )
-                continue
-            if columns is None:
-                yield gap(position, "xlsx", "linha_antes_do_cabecalho")
-                continue
-            values = {
-                key: cell_value(row[index], numbers, key) if index < len(row) else None
-                for index, key in enumerate(columns)
-                if key
-            }
-            extras = {
-                f"coluna:{index + 1}": cell_value(cell, numbers, "")
-                for index, cell in enumerate(row)
-                if cell.value is not None and (index >= len(columns) or not columns[index])
-            }
-            # Cabeçalho parcial pode esconder um campo crítico em uma coluna sem alias.
-            if extras or unmapped_header:
-                for key in ("protocol", "date", "amount", "tax_id", "center", "copy"):
+        for header_row, header, labels, body in blocks:
+            assigned, uncertain = infer_columns(labels, header, body, numbers)
+            columns = list(labels)
+            for field, index in assigned.items():
+                columns.extend([None] * (index + 1 - len(columns)))
+                columns[index] = field
+            for number, row in body:
+                position = f"{prefix}/linha:{number}"
+                first = next((str(c.value) for c in row if c.value is not None), "")
+                texts = [str(c.value) for c in row if c.value is not None]
+                if (
+                    TOTAL.match(norm.name(first))
+                    and not any(norm.PROTO.search(t) or norm.TAX.search(t) for t in texts)
+                    and not any(c.is_date for c in row)
+                ):
+                    yield gap(
+                        position,
+                        "xlsx",
+                        "linha_total",
+                        fragment=joined(row),
+                        relevance="nao_financeiro",
+                    )
+                    continue
+                collected: dict[str, list[str | None]] = {}
+                for index, key in enumerate(columns):
+                    if key:
+                        collected.setdefault(key, []).append(
+                            cell_value(row[index], numbers, key) if index < len(row) else None
+                        )
+                values = {}
+                for key, found in collected.items():
+                    if len(found) == 1:
+                        values[key] = found[0]
+                        continue
+                    filled = {norm.name(str(v)) for v in found if v is not None and str(v) != ""}
+                    equivalent = (
+                        len(filled) == 1
+                        and all(v is not None and str(v) != "" for v in found)
+                        and not any(isinstance(v, Unreadable) for v in found)
+                    )
+                    values[key] = (
+                        found[0]
+                        if equivalent
+                        else None
+                        if not filled and not any(isinstance(v, Unreadable) for v in found)
+                        else Unreadable("cabecalhos_concorrentes")
+                    )
+                extras = {
+                    f"coluna:{index + 1}": cell_value(cell, numbers, "")
+                    for index, cell in enumerate(row)
+                    if cell.value is not None and (index >= len(columns) or not columns[index])
+                }
+                for key in uncertain:
                     if key not in values:
                         values[key] = Unreadable("coluna sem alias")
-            values["header_row"] = str(header_row)
-            yield Record(position, "xlsx", values | extras)
-        if not occupied:
-            yield gap(prefix, "xlsx", "aba_vazia")
+                values["header_row"] = str(header_row)
+                if assigned:
+                    values["inferred"] = ",".join(sorted(assigned))
+                yield Record(position, "xlsx", values | extras)

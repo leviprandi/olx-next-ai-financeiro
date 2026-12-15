@@ -9,7 +9,7 @@ from io import StringIO
 
 from lxml import etree
 
-from .normalize import Unreadable, name
+from .normalize import CENTURY_2000, Unreadable, name
 
 FIELDS = ("protocol", "date", "amount", "name", "tax_id", "center", "method", "destination", "copy")
 PIPE = ("date", "name", "tax_id", "amount", "method", "center", "protocol", "copy", "destination")
@@ -33,10 +33,34 @@ class Record:
     state: str = "intact"
     reason: str | None = None
     implicit_copy: bool = False
+    fragment: str | None = None
+    relevance: str | None = None
+    century: int | None = None
 
 
-def gap(position: str, layout: str, reason: str, *, truncated: bool = False) -> Record:
-    return Record(position, layout, state="truncated" if truncated else "gap", reason=reason)
+MAX_FRAGMENT = 8000
+
+
+def gap(
+    position: str,
+    layout: str,
+    reason: str,
+    *,
+    truncated: bool = False,
+    fragment: str | None = None,
+    relevance: str | None = None,
+) -> Record:
+    """Lacuna com o trecho original, quando delimitado, para classificar sua relevância."""
+    if fragment is not None and len(fragment) > MAX_FRAGMENT:
+        fragment, truncated = fragment[:MAX_FRAGMENT], True
+    return Record(
+        position,
+        layout,
+        state="truncated" if truncated else "gap",
+        reason=reason,
+        fragment=fragment,
+        relevance=relevance,
+    )
 
 
 def text_encoding(data: bytes) -> tuple[str, str]:
@@ -114,6 +138,7 @@ def txt(data: bytes, *, encoding: str | None = None) -> Iterator[Record]:
         yield gap("arquivo", "txt", "caractere_controle")
         return
     lines = text.splitlines()
+    century = CENTURY_2000
     first = next((line for line in lines if line.strip()), "")
     if not first:
         yield gap("arquivo", "txt", "arquivo_vazio")
@@ -124,34 +149,64 @@ def txt(data: bytes, *, encoding: str | None = None) -> Iterator[Record]:
         for position, cells in rows:
             layout = f"txt_semicolon:{encoding}"
             if cells is None:
-                yield gap(position, layout, "csv_malformado", truncated=True)
+                start = int(position.split(":")[1].split("-")[0])
+                yield gap(
+                    position,
+                    layout,
+                    "csv_malformado",
+                    truncated=True,
+                    fragment="\n".join(lines[start - 1 :]),
+                )
             elif cells and any(cells):
                 if columns is None:
                     columns = headings(cells)
                     if columns is None:
-                        yield gap(f"{position}-fim", layout, "cabecalho_desconhecido")
+                        yield gap(
+                            f"{position}-fim",
+                            layout,
+                            "cabecalho_desconhecido",
+                            fragment=";".join(cells),
+                        )
                         return
                 elif len(cells) == len(columns):
-                    yield Record(position, layout, {k: v for k, v in zip(columns, cells) if k})
+                    yield Record(
+                        position,
+                        layout,
+                        {k: v for k, v in zip(columns, cells) if k},
+                        century=century,
+                    )
                 else:
-                    yield gap(position, layout, "colunas_deslocadas")
+                    yield gap(position, layout, "colunas_deslocadas", fragment=";".join(cells))
     elif "|" in first:
         layout = f"txt_pipe:{encoding}"
         for position, cells in delimited_rows(text, "|"):
             if cells is None:
-                yield gap(position, layout, "csv_malformado", truncated=True)
+                start = int(position.split(":")[1].split("-")[0])
+                yield gap(
+                    position,
+                    layout,
+                    "csv_malformado",
+                    truncated=True,
+                    fragment="\n".join(lines[start - 1 :]),
+                )
             elif cells and any(cells):
                 if len(cells) == len(PIPE):
-                    yield Record(position, layout, dict(zip(PIPE, cells)))
+                    yield Record(position, layout, dict(zip(PIPE, cells)), century=century)
                 else:
-                    yield gap(position, layout, "colunas_deslocadas")
+                    yield gap(position, layout, "colunas_deslocadas", fragment="|".join(cells))
     else:
         layout = f"txt_fixed:{encoding}"
         for number, line in enumerate(re.split(r"\r\n|\n|\r", text), 1):
             if line.strip():
                 position = f"linha:{number}"
                 if len(line) != 103:
-                    yield gap(position, layout, "largura_invalida", truncated=len(line) < 103)
+                    yield gap(
+                        position,
+                        layout,
+                        "largura_invalida",
+                        truncated=len(line) < 103,
+                        fragment=line,
+                    )
                 else:
                     offset = 0
                     values = {}
@@ -245,7 +300,9 @@ def xml_record(node, position: str, state: str) -> Record:
                 result["copy_original"] = xml_original(node, "segundaVia")
             else:
                 result["copy"] = Unreadable(raw)
-        return Record(position, "xml_v1", result, state, implicit_copy=copy is None)
+        return Record(
+            position, "xml_v1", result, state, implicit_copy=copy is None, century=CENTURY_2000
+        )
 
     result = {
         key: node.get(attr)
@@ -278,7 +335,14 @@ def xml_record(node, position: str, state: str) -> Record:
                 result[key] = attribute if attribute is not None else child
         if result["name"] is None and not len(fav):
             result["name"] = fav.text
-    return Record(position, "xml_v2", result, state, implicit_copy="via" not in node.attrib)
+    return Record(
+        position,
+        "xml_v2",
+        result,
+        state,
+        implicit_copy="via" not in node.attrib,
+        century=CENTURY_2000,
+    )
 
 
 def xml_value(parent, key):
@@ -313,21 +377,38 @@ def xml(data: bytes) -> Iterator[Record]:
             return
         if node.tag in XML_RECORDS:
             if any(child.tag in XML_RECORDS for child in node.iterdescendants()):
-                yield gap(path, "xml", "registros_aninhados")
+                yield gap(
+                    path,
+                    "xml",
+                    "registros_aninhados",
+                    fragment=etree.tostring(node, encoding="unicode", with_tail=False),
+                )
             else:
                 yield xml_record(node, path, "intact")
             return
         if not len(node) and (node.text or "").strip():
-            yield gap(path, "xml", "elemento_desconhecido")
+            yield gap(path, "xml", "elemento_desconhecido", fragment=node.text)
         elif etree.QName(node).localname in XML_RECORDS:
-            yield gap(path, "xml", "namespace_desconhecido")
+            yield gap(
+                path,
+                "xml",
+                "namespace_desconhecido",
+                fragment=etree.tostring(node, encoding="unicode", with_tail=False),
+            )
         else:
             for number, child in enumerate(node, 1):
                 yield from visit(child, f"{path}/{number}")
             if len(node) and (
                 (node.text or "").strip() or any((child.tail or "").strip() for child in node)
             ):
-                yield gap(f"{path}:texto", "xml", "texto_nao_segmentado")
+                yield gap(
+                    f"{path}:texto",
+                    "xml",
+                    "texto_nao_segmentado",
+                    fragment=" ".join(
+                        [node.text or "", *(child.tail or "" for child in node)]
+                    ),
+                )
 
     yield from visit(root, "elemento:1")
 
@@ -360,6 +441,7 @@ def recover_xml(data: bytes) -> Iterator[Record]:
                 "xml",
                 "limite_lexico_desconhecido",
                 truncated=True,
+                fragment=text[start if start is not None else pos :],
             )
             return
         offset, pos = pos, token.end()
@@ -367,7 +449,9 @@ def recover_xml(data: bytes) -> Iterator[Record]:
         tag = TAG.match(literal)
         if tag is None:
             if start is None and literal.strip() and not literal.startswith(("<!--", "<?")):
-                yield gap(f"caracteres:{offset}-{pos}", "xml", "texto_nao_segmentado")
+                yield gap(
+                    f"caracteres:{offset}-{pos}", "xml", "texto_nao_segmentado", fragment=literal
+                )
             continue
 
         closing, key = tag.groups()
@@ -378,7 +462,9 @@ def recover_xml(data: bytes) -> Iterator[Record]:
                 poisoned = False
                 stack = [] if empty else [key]
             elif key in XML_RECORDS or empty or ":" in key:
-                yield gap(f"caracteres:{offset}-{pos}", "xml", "elemento_nao_segmentado")
+                yield gap(
+                    f"caracteres:{offset}-{pos}", "xml", "elemento_nao_segmentado", fragment=literal
+                )
         elif not closing:
             poisoned |= key in XML_RECORDS
             if not empty:
@@ -399,12 +485,18 @@ def recover_xml(data: bytes) -> Iterator[Record]:
             except etree.XMLSyntaxError:
                 poisoned = True
             if poisoned:
-                yield gap(position, "xml", "registro_malformado")
+                yield gap(position, "xml", "registro_malformado", fragment=text[start:pos])
             else:
                 yield xml_record(node, position, "recovered")
                 seen = True
             start = None
     if start is not None:
-        yield gap(f"caracteres:{start}-fim", "xml", "registro_truncado", truncated=True)
+        yield gap(
+            f"caracteres:{start}-fim",
+            "xml",
+            "registro_truncado",
+            truncated=True,
+            fragment=text[start:],
+        )
     elif not seen:
         yield gap("arquivo", "xml", "sem_registro_recuperado")
