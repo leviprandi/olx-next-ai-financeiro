@@ -302,7 +302,8 @@ def add_record(
     hints = fragments.extract(
         " ".join([record.fragment or "", *(str(v) for v in raw.values() if isinstance(v, str))])
         if gapped
-        else None
+        else None,
+        record.context,
     )
     if not gapped:
         relevance = "financeiro" if protocol else "auxiliar"

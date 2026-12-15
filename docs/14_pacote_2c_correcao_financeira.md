@@ -150,3 +150,20 @@ Suíte: 390 testes aprovados.
 - Data ou valor soltos num atributo ou texto de um elemento desconhecido, sem protocolo ou CNPJ, continuam lacuna e bloqueiam todo pedido que não os refutem. Por exemplo, `<mov protocolo="P9" data=… valor=…/>` bloqueia outros pedidos. Sem layout, a associação não é demonstrável. O alarme de bloqueio da execução privada mede o impacto.
 - Marcas de elemento continuam sendo limites. Um registro que atravesse elementos desconhecidos é avaliado por partes.
 - Na recuperação, marcas com prefixo ou que o lxml não lê continuam lacuna conservadora (`elemento_nao_segmentado`).
+
+## IMP-02 — rodada 6 (reconhecimento derivado dos normalizadores)
+
+**Causa (parecer do Codex sobre `1cc9b5d`):** `fragments.py` tinha reconhecedores próprios (`DATE_TOKEN`, `AMOUNT_TOKEN`) que não cobriam formas que `normalize.py` aceita, como mês textual e uma casa decimal. Com atributos avaliados um a um, `dataPagamento="08/set/2026"` e `valor="640,1"` viravam `nao_financeiro`, e o escalonamento virava envio.
+
+**Regra compartilhada:** `fragments.scan` é a única fonte de reconhecimento. `extract` e `single_record_text` a usam e só aplicam padrões e funções de `normalize.py`: `PROTO`, `TAX`, `ISO_DATE`, `SEPARATED`, `TEXTUAL` com `MONTH_NAMES` e `amount`.
+- **Texto livre:** conta como data a forma ISO, separada (calendário inválido ou século indeterminado ainda contam como evidência) ou por extenso com mês reconhecido. Conta como valor o que `amount` aceita com casas decimais ou `R$`. Números sem contexto (inteiros e `AAAAMMDD`) não são sinal. Protocolo exige limites e não vale dentro de uma sequência mais longa.
+- **Campo nomeado:** um atributo ou elemento desconhecido nomeado como protocolo, CNPJ, data ou valor, pelos nomes dos layouts XML documentados ou por `ALIASES`, dá contexto só ao próprio valor (`Record.context`). Data e valor contam como evidência mesmo inválidos. Protocolo e CNPJ inválidos não viram sinal de exclusão, e o campo nunca é `nao_financeiro`. O contexto não associa campos. Os demais nomes (via, forma, nome, centro) seguem a regra de texto livre.
+
+**Alterações:** `fragments.py` (`scan`, `Hints.explicit` e uma linha em `classify`), `parsers.py` (mapas `V1_FIELDS`/`V2_ATTRIBUTES` extraídos e reutilizados, `field_context` e o contexto do elemento aberto na recuperação), `store.py` (repassa o contexto) e `normalize.py` (`ISO_DATE` compartilhado, sem mudança de comportamento). Segmentação, recuperação de registros, `incompatible`, autorização e decisão ficaram inalteradas.
+
+**Testes (`test_round6_*`):** os casos aceitos e rejeitados de `payment_date` viraram constantes reutilizadas. Toda data aceita é reconhecida, e toda data rejeitada num campo de data continua relevante. Valores equivalentes, com sinal, `R$` ou milhar, são reconhecidos. Precisão excedente e formas rejeitadas só contam com contexto explícito. Valores neutros não são sinal. A multiplicidade usa o mesmo reconhecimento. Os contraexemplos do parecer (controle, `08/set/2026`+`640,1`, extenso+`640.1`) escalam nos modos estrito e recuperado. Campos explícitos inválidos escalam. Metadados neutros, protocolo alheio e registro alheio textual mantêm o envio. No código anterior, os 20 casos integrados novos falham. Suíte: 479 testes, Ruff, formatação e `git diff --check`, rodados no `.venv`.
+
+**Limitações:**
+- `AAAAMMDD` e inteiros em texto livre não são sinal. Uma linha de preâmbulo TXT/Excel só com `20260908 640,10` deixa de ser sinal forte e passa a ser classificada só pelo valor. Fora de XML não há contexto de campo.
+- Datas com separadores misturados ou ano de 3 dígitos não são mais reconhecidas, porque o normalizador não as aceita.
+- Um campo explícito inválido (`valor="abc"`) bloqueia todo pedido que não o refute, conforme o contrato. O alarme de bloqueio mede a incidência.

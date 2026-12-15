@@ -172,43 +172,43 @@ def test_material_conflict_still_blocks_even_with_valid_second_copy(dataset):  #
 # --- 9. Datas e vias --------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("text", "century", "expected"),
-    [
-        ("2026-09-08", None, date(2026, 9, 8)),
-        ("20260908", None, date(2026, 9, 8)),
-        ("2026-09-08T13:45:10", None, date(2026, 9, 8)),
-        ("2026-09-08 13:45:10.250", None, date(2026, 9, 8)),
-        ("08/09/2026", None, date(2026, 9, 8)),
-        ("08.09.2026", None, date(2026, 9, 8)),
-        ("08-09-2026", None, date(2026, 9, 8)),
-        ("08/09/26", 2000, date(2026, 9, 8)),
-        ("8 set 2026", None, date(2026, 9, 8)),
-        ("08-SET-26", 2000, date(2026, 9, 8)),
-        ("8 de setembro de 2026", None, date(2026, 9, 8)),
-        ("15 de março de 2026", None, date(2026, 3, 15)),
-    ],
-)
+ACCEPTED_DATES = [
+    ("2026-09-08", None, date(2026, 9, 8)),
+    ("20260908", None, date(2026, 9, 8)),
+    ("2026-09-08T13:45:10", None, date(2026, 9, 8)),
+    ("2026-09-08 13:45:10.250", None, date(2026, 9, 8)),
+    ("08/09/2026", None, date(2026, 9, 8)),
+    ("08.09.2026", None, date(2026, 9, 8)),
+    ("08-09-2026", None, date(2026, 9, 8)),
+    ("08/09/26", 2000, date(2026, 9, 8)),
+    ("8 set 2026", None, date(2026, 9, 8)),
+    ("08-SET-26", 2000, date(2026, 9, 8)),
+    ("8 de setembro de 2026", None, date(2026, 9, 8)),
+    ("15 de março de 2026", None, date(2026, 3, 15)),
+]
+
+
+@pytest.mark.parametrize(("text", "century", "expected"), ACCEPTED_DATES)
 def test_date_normalization_accepts_documented_forms(text, century, expected):
     assert norm.payment_date(text, century=century) == expected
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "08/09/26",  # sem século sustentado
-        "2026-09-08T25:00:00",
-        "2026-09-08T10:00:00Z",  # fuso explícito sem convenção
-        "2026-09-08T10:00:00-03:00",
-        "31/02/2026",
-        "29/02/2026",
-        "09/25/2026",  # só válida em mês/dia: nunca invertida
-        "8 sept 2026",
-        "8 setemb 2026",
-        "45913",  # inteiro de cinco dígitos não é data
-        "2026-13-01",
-    ],
-)
+REJECTED_DATES = [
+    "08/09/26",  # sem século sustentado
+    "2026-09-08T25:00:00",
+    "2026-09-08T10:00:00Z",  # fuso explícito sem convenção
+    "2026-09-08T10:00:00-03:00",
+    "31/02/2026",
+    "29/02/2026",
+    "09/25/2026",  # só válida em mês/dia: nunca invertida
+    "8 sept 2026",
+    "8 setemb 2026",
+    "45913",  # inteiro de cinco dígitos não é data
+    "2026-13-01",
+]
+
+
+@pytest.mark.parametrize("text", REJECTED_DATES)
 def test_date_normalization_rejects_unsupported_forms(text):
     with pytest.raises(ValueError):
         norm.payment_date(text, century=None)
@@ -1305,3 +1305,134 @@ def test_imp02_equivalent_syntax_preserves_decision_in_both_modes(tmp_path, kind
             ).fetchall()
         seen.add((result.row.acao, tuple(sorted(facts))))
     assert len(seen) == 1 and next(iter(seen))[0] == EXPECTED[kind]
+
+
+# --- IMP-02 (rodada 6): reconhecimento derivado dos normalizadores -------------------------
+
+AMOUNT_FORMS = ["640,10", "640,1", "640.1", "R$ 640,10", "R$640", "1.234,5", "-640,10", "+640,10"]
+NEUTRAL_VALUES = ["1", "versao 2", "20260908", "45913", "640", "relatorio", "1.234"]
+
+
+@pytest.mark.parametrize(("text", "century", "expected"), ACCEPTED_DATES)
+def test_round6_every_normalizer_date_is_recognized(text, century, expected):
+    from olx_finance.data import fragments
+
+    assert fragments.extract(text, "date").dated
+    # Oito dígitos sem separador só são data no contexto de um campo de data.
+    assert fragments.extract(text).dated == (not text.isdigit())
+    assert fragments.extract(f"pago em {text} R$ 640,10").strong == (not text.isdigit())
+
+
+@pytest.mark.parametrize("text", [*REJECTED_DATES, "n/d"])
+def test_round6_invalid_explicit_date_is_never_non_financial(text):
+    from olx_finance.data import fragments
+
+    hints = fragments.extract(text, "date")
+    assert hints.dated and not hints.protocols and not hints.tax_ids
+    assert fragments.classify("elemento_desconhecido", True, text, hints) != "nao_financeiro"
+
+
+@pytest.mark.parametrize("text", AMOUNT_FORMS)
+def test_round6_every_normalizer_amount_is_recognized(text):
+    from olx_finance.data import fragments
+
+    norm.amount(text)  # o próprio normalizador aceita
+    assert fragments.extract(text).valued and fragments.extract(text, "amount").valued
+
+
+@pytest.mark.parametrize("text", ["640,105", "1,234.56", "abc"])
+def test_round6_amounts_rejected_by_normalizer_need_explicit_context(text):
+    from olx_finance.data import fragments
+
+    with pytest.raises(ValueError):
+        norm.amount(text)
+    assert not fragments.extract(text).valued
+    hints = fragments.extract(text, "amount")
+    assert hints.valued
+    assert fragments.classify("elemento_desconhecido", True, text, hints) != "nao_financeiro"
+
+
+@pytest.mark.parametrize("text", NEUTRAL_VALUES)
+def test_round6_neutral_values_without_context_are_not_evidence(text):
+    from olx_finance.data import fragments
+
+    hints = fragments.extract(text)
+    assert not (hints.dated or hints.valued or hints.explicit or hints.strong)
+    assert fragments.classify("elemento_desconhecido", True, text, hints) == "nao_financeiro"
+
+
+@pytest.mark.parametrize(
+    ("text", "single"),
+    [
+        ("PAG-2026-000777 08/set/2026 640,1", True),
+        ("08 de setembro de 2026 640,1", True),
+        ("08/set/2026 640,1 9 de setembro de 2026", False),
+        ("640,1 R$ 100", False),
+        ("PAG-2026-000777 PAG 2026 000778", False),
+        ("PAG-2026-0007770 01/01/2026", True),
+    ],
+)
+def test_round6_multiplicity_uses_the_same_recognition(text, single):
+    from olx_finance.data import fragments
+
+    assert fragments.single_record_text(text) is single
+    # Um protocolo inválido (dígito extra) não é sinal e não pode excluir o trecho.
+    if "0007770" in text:
+        assert not fragments.extract(text).protocols
+
+
+CODEX_R6 = [
+    ("08/09/2026", "640,10"),
+    ("08/set/2026", "640,1"),
+    ("08 de setembro de 2026", "640.1"),
+]
+
+
+@pytest.mark.parametrize("recovered", [False, True])
+@pytest.mark.parametrize(("when", "amount"), CODEX_R6, ids=["controle", "mes_abreviado", "extenso"])
+def test_round6_codex_equivalent_attributes_keep_escalation(dataset, when, amount, recovered):  # noqa: F811
+    inner = f'<movimento dataPagamento="{when}" valor="{amount}"/>'
+    store = rebuilt(dataset, {"comprovantes/xml/c.xml": xml_body(inner, recovered)})
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE
+    with store.read() as db:
+        rows = db.execute(
+            "SELECT relevance FROM occurrences WHERE reason='elemento_desconhecido' AND "
+            "file_id IN (SELECT file_id FROM sources WHERE path LIKE '%c.xml')"
+        ).fetchall()
+    assert len(rows) == 2 and all(r != "nao_financeiro" for (r,) in rows)
+
+
+@pytest.mark.parametrize("recovered", [False, True])
+@pytest.mark.parametrize(
+    "inner",
+    [
+        '<m valor="abc"/>',
+        '<m vlr="640"/>',
+        '<m protocolo="PAG-2026-77"/>',
+        '<m protocolo="PAG-2026-0007770"/>',
+        '<m cnpj="123"/>',
+        "<valor>640</valor>",
+        "<dataPagamento>20260908</dataPagamento>",
+        f'<m protocolo="{P9}" data="n/d"/>',
+    ],
+)
+def test_round6_explicit_invalid_or_indeterminate_field_escalates(dataset, inner, recovered):  # noqa: F811
+    store = rebuilt(dataset, {"comprovantes/xml/c.xml": xml_body(inner, recovered)})
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE
+
+
+@pytest.mark.parametrize("recovered", [False, True])
+@pytest.mark.parametrize(
+    "inner",
+    [
+        '<g versao="1" id="20260908" tipo="relatorio" nome="lote" cc="x">nota 640</g>',
+        f'<m protocolo="{P9}"/>',
+        f'<m p="{P9} 08 de setembro de 2026 640,1"/>',
+    ],
+    ids=["metadados_neutros", "protocolo_alheio", "registro_alheio_textual"],
+)
+def test_round6_neutral_or_foreign_values_keep_valid_send(dataset, inner, recovered):  # noqa: F811
+    store = rebuilt(dataset, {"comprovantes/xml/c.xml": xml_body(inner, recovered)})
+    result = decide(store, clue(Clue.PROTOCOL, P1))
+    assert result.row.acao == Action.SEND and result.row.Protocolo == P1
+    assert not result.audit.evidence["gaps"]

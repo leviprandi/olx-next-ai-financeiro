@@ -64,6 +64,7 @@ SEPARATED = re.compile(r"([0-9]{1,2})([/.-])([0-9]{1,2})\2([0-9]{2}|[0-9]{4})")
 TEXTUAL = re.compile(
     r"([0-9]{1,2})(?: de |[ /.-])+([^\W\d_]{3,9})(?: de |[ /.-])+([0-9]{2}|[0-9]{4})", re.I
 )
+ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 ISO_TIME = re.compile(
     r"([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.[0-9]{1,9})?)?"
 )
@@ -95,7 +96,7 @@ def payment_date(value: str, *, century: int | None = None, block_ambiguous: boo
     Instantes com fuso explícito não têm convenção temporal fundamentada e são rejeitados.
     """
     s = value.strip()
-    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", s):
+    if ISO_DATE.fullmatch(s):
         return date.fromisoformat(s)
     if re.fullmatch(r"[0-9]{8}", s):
         return datetime.strptime(s, "%Y%m%d").date()
