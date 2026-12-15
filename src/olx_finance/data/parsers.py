@@ -264,7 +264,6 @@ TOKENS = re.compile(
     re.S,
 )
 TAG = re.compile(r"<(/?)([A-Za-z_][\w.:-]*)")
-ATTRIBUTE = re.compile(r"\s[^\s=/<>]+\s*=")
 XML_DECL = re.compile(r"""^\ufeff?<\?xml\s+[^?]*?encoding\s*=\s*['"]([\w.-]+)['"]""", re.I)
 XML_ENCODING = {
     "utf-8": "utf-8",
@@ -419,9 +418,20 @@ def _record_like(node) -> bool:
     return isinstance(node.tag, str) and etree.QName(node).localname in XML_RECORDS
 
 
-def _start_tag(node) -> str:
-    attributes = " ".join(f'{key}="{value}"' for key, value in node.attrib.items())
-    return f"<{node.tag} {attributes}>" if attributes else f"<{node.tag}>"
+def _atom(position: str, reason: str, value: str) -> Record:
+    """Um valor atômico de estrutura desconhecida: um atributo ou um texto contínuo.
+
+    Nenhum layout documentado associa valores distintos de um elemento desconhecido, então
+    cada um é uma evidência própria. Dentro de um valor, os limites entre registros não são
+    demonstráveis: o valor só é excluível se couber num único registro.
+    """
+    return gap(position, "xml", reason, fragment=value, exclusive=single_record_text(value))
+
+
+def _attribute_atoms(attributes, position: str):
+    for key, value in attributes.items():
+        if value.strip():
+            yield _atom(f"{position}@{key}", "elemento_desconhecido", value)
 
 
 def _relative(ancestor, node) -> str:
@@ -469,23 +479,17 @@ def _without(node, removed) -> str:
     return etree.tostring(clone, encoding="unicode", with_tail=False)
 
 
-def _text_segments(node, path):
-    """Cada nó de texto direto é um segmento próprio: texto inicial e cada ``tail``.
-
-    Concatená-los permitiria que o protocolo de um segmento excluísse outro, independente.
-    """
-    if not len(node):
-        return
-    pieces = [(0, node.text), *((number, child.tail) for number, child in enumerate(node, 1))]
-    for number, text in pieces:
-        if (text or "").strip():
-            yield gap(
-                f"{path}:texto:{number}",
-                "xml",
-                "texto_nao_segmentado",
-                fragment=text,
-                exclusive=single_record_text(text),
-            )
+def _text_runs(node):
+    """Texto contínuo entre marcas de elemento. Comentários e PI não o dividem (CDATA já é
+    texto no lxml), pois não alteram o conteúdo. Cada sequência leva o número de elementos
+    que a precedem no pai."""
+    run, number = [node.text or ""], 0
+    for child in node:
+        if isinstance(child.tag, str):
+            yield number, "".join(run)
+            run, number = [], number + 1
+        run.append(child.tail or "")
+    yield number, "".join(run)
 
 
 def _record_segments(node, path, *, nested: bool):
@@ -510,35 +514,40 @@ def _record_segments(node, path, *, nested: bool):
 
 
 def segments(node, path):
-    """Segmentação estrutural do XML estrito em evidências independentes e com proveniência.
+    """Segmentação do XML estrito em evidências independentes e com proveniência.
 
-    Segmento demonstrado: um registro; um elemento desconhecido sem filhos (atributos e
-    texto do próprio elemento); os atributos de um contêiner; cada nó de texto direto.
-    A evidência de um segmento nunca é combinada com a de outro nem o exclui.
+    Registros (``pagamento``/``Registro``) seguem o layout documentado. Fora deles, cada
+    valor de atributo e cada texto contínuo é uma evidência atômica (``_atom``), nunca
+    combinada com outra nem excluída pelos sinais de outra.
     """
     if not isinstance(node.tag, str):
         return
     if _record_like(node):
         yield from _record_segments(node, path, nested=False)
         return
-    if len(node):
-        if node.attrib:
-            yield gap(path, "xml", "elemento_desconhecido", fragment=_start_tag(node))
-    elif node.attrib or (node.text or "").strip():
-        # Folha: atributos e texto pertencem ao mesmo elemento; o texto livre ainda pode
-        # conter mais de um registro possível, e então o trecho não é excluível.
-        text = node.text or ""
-        fragment = _start_tag(node) + text if node.attrib else text.strip()
-        yield gap(
-            path,
-            "xml",
-            "elemento_desconhecido",
-            fragment=fragment,
-            exclusive=single_record_text(text),
-        )
+    yield from _attribute_atoms(node.attrib, path)
+    for number, text in _text_runs(node):
+        if text.strip():
+            yield _atom(f"{path}:texto:{number}", "texto_nao_segmentado", text)
     for number, child in enumerate(node, 1):
         yield from segments(child, f"{path}/{number}")
-    yield from _text_segments(node, path)
+
+
+def _xml_text(literal: str) -> str:
+    """Texto de um token fora de registro, com entidades resolvidas como no modo estrito."""
+    try:
+        return strict_xml(f"<x>{literal}</x>".encode()).text or ""
+    except etree.XMLSyntaxError:
+        return literal
+
+
+def _tag_attributes(literal: str, key: str):
+    """Atributos de uma marca de abertura lidos pelo lxml; ``None`` se a marca não é válida."""
+    source = literal if literal.endswith("/>") else f"{literal}</{key}>"
+    try:
+        return strict_xml(source.encode()).attrib
+    except etree.XMLSyntaxError:
+        return None
 
 
 def recover_xml(data: bytes) -> Iterator[Record]:
@@ -560,6 +569,7 @@ def recover_xml(data: bytes) -> Iterator[Record]:
     stack = []
     poisoned = False
     seen = False
+    run, run_start = [], None  # texto contínuo fora de registro, como em ``_text_runs``
     while pos < len(text):
         token = TOKENS.match(text, pos)
         if token is None:
@@ -576,28 +586,33 @@ def recover_xml(data: bytes) -> Iterator[Record]:
         literal = token[0]
         tag = TAG.match(literal)
         if tag is None:
-            if start is None and literal.strip() and not literal.startswith(("<!--", "<?")):
-                yield gap(
-                    f"caracteres:{offset}-{pos}",
-                    "xml",
-                    "texto_nao_segmentado",
-                    fragment=literal,
-                    exclusive=single_record_text(literal),
-                )
+            if start is None:
+                run_start = offset if run_start is None else run_start
+                if literal.startswith("<![CDATA["):
+                    run.append(literal[9:-3])
+                elif not literal.startswith(("<!--", "<?")):
+                    run.append(_xml_text(literal))
             continue
 
         closing, key = tag.groups()
         empty = literal.endswith("/>")
         if start is None:
+            if "".join(run).strip():
+                yield _atom(
+                    f"caracteres:{run_start}-{offset}", "texto_nao_segmentado", "".join(run)
+                )
+            run, run_start = [], None
+            attributes = None if closing else _tag_attributes(literal, key)
             if key in XML_RECORDS and not closing:
                 start = offset
                 poisoned = nested = False
                 stack = [] if empty else [key]
-            # Elemento vazio sem atributos não carrega evidência (como no caminho estrito).
-            elif key in XML_RECORDS or ":" in key or ATTRIBUTE.search(literal):
+            elif key in XML_RECORDS or ":" in key or (not closing and attributes is None):
                 yield gap(
                     f"caracteres:{offset}-{pos}", "xml", "elemento_nao_segmentado", fragment=literal
                 )
+            elif attributes:
+                yield from _attribute_atoms(attributes, f"caracteres:{offset}-{pos}")
         elif not closing:
             nested |= key in XML_RECORDS
             poisoned |= key in XML_RECORDS
@@ -632,6 +647,8 @@ def recover_xml(data: bytes) -> Iterator[Record]:
                 yield xml_record(node, position, "recovered")
                 seen = True
             start = None
+    if "".join(run).strip():
+        yield _atom(f"caracteres:{run_start}-fim", "texto_nao_segmentado", "".join(run))
     if start is not None:
         yield gap(
             f"caracteres:{start}-fim",

@@ -132,4 +132,21 @@ O contraexemplo do Codex (tails de irmãos `<linha/>`) já escala com a segmenta
 
 Suíte: 390 testes aprovados.
 
-**Associação mantida por definição:** os atributos e o texto de uma mesma folha desconhecida formam um segmento. `<m p="PAG-…777">08/09/2026 640,10</m>` é tratado como um registro alheio e excluído do pedido de P1.
+~~Associação mantida por definição~~: substituída na rodada 5 (o Codex reprovou `66bf4a3`).
+
+## IMP-02 — rodada 5 (substituição localizada da segmentação desconhecida)
+
+**Causa (parecer do Codex sobre `66bf4a3`):** a segmentação de estruturas desconhecidas era sintática. A folha juntava atributos e texto como se descrevessem um só pagamento (falsa unicidade). Comentários e PI dividiam o texto, e o CDATA literal na recuperação virava lacuna (bloqueio por sintaxe equivalente).
+
+**Regra única:** só os layouts documentados (`pagamento`, `Registro`) associam valores. Fora deles, a unidade de evidência é o **valor atômico**: cada valor de atributo e cada texto contínuo entre marcas de elemento. Comentários e PI não dividem o texto, o CDATA é texto e as entidades são resolvidas pelo lxml nos dois modos. Um valor só é excluível se couber num único registro (`single_record_text`, o mesmo critério para atributo e texto). A recuperação produz as mesmas unidades: os atributos de cada marca são lidos pelo lxml, e o texto contínuo acumula texto, CDATA e entidades resolvidas, ignorando comentários e PI.
+
+**Lógica eliminada:** regra especial de folha (atributos+texto), serialização de marca de abertura como trecho (`_start_tag`), segmentação por nó de texto do lxml (`_text_segments`), detecção de atributo por expressão regular na recuperação e o tratamento de CDATA literal como marcação. Não há regra nova de classificação: `classify`, `incompatible`, os registros documentados e a recuperação de registros ficaram inalterados.
+
+**Contratos preservados:** registros documentados, aninhados e malformados como antes. Um protocolo alheio só exclui o próprio valor. Valores com vários registros possíveis não são excluíveis. Data ou valor soltos continuam relevantes (A1). Conteúdo sem sinal continua não financeiro, o que agora vale também para um atributo sem sinal (antes, qualquer elemento desconhecido com atributo virava lacuna e bloqueava todo pedido).
+
+**Evidência:** os contraexemplos do parecer viraram testes (`test_imp02_foreign_attribute_never_excludes_other_values` e `test_imp02_equivalent_syntax_preserves_decision_in_both_modes`, além do controle `atributo_neutro`). Antes da mudança, 9 casos falham. Depois, a decisão e os fatos (relevância, `bounded`) são iguais entre as formas equivalentes e entre os modos estrito e recuperado. Dois casos antigos tratavam o comentário e a PI como limite entre registros. Pela semântica do XML, `100,00<!--c-->08/09` é o texto `100,0008/09`, então esses casos passaram a separar as partes com espaço. Suíte: 403 testes, Ruff, formatação e `git diff --check`, rodados no `.venv` sincronizado, porque `uv` não estava no PATH desta sessão.
+
+**Limitações materiais:**
+- Data ou valor soltos num atributo ou texto de um elemento desconhecido, sem protocolo ou CNPJ, continuam lacuna e bloqueiam todo pedido que não os refutem. Por exemplo, `<mov protocolo="P9" data=… valor=…/>` bloqueia outros pedidos. Sem layout, a associação não é demonstrável. O alarme de bloqueio da execução privada mede o impacto.
+- Marcas de elemento continuam sendo limites. Um registro que atravesse elementos desconhecidos é avaliado por partes.
+- Na recuperação, marcas com prefixo ou que o lxml não lê continuam lacuna conservadora (`elemento_nao_segmentado`).

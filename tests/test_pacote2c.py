@@ -107,7 +107,7 @@ def test_structural_content_is_not_a_financial_gap(dataset):  # noqa: F811
             "SELECT reason,relevance FROM occurrences WHERE file_id IN "
             "(SELECT file_id FROM sources WHERE path LIKE '%nota.xml')"
         ).fetchall()
-    assert rows == [("elemento_desconhecido", "nao_financeiro")]
+    assert rows == [("texto_nao_segmentado", "nao_financeiro")]
     assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND
 
 
@@ -1127,8 +1127,8 @@ def test_imp02_codex_sibling_tails_are_independent(dataset, inner, recovered):  
     [
         "PAG-2026-000777 01/01/2026 100,00\n08/09/2026 640,10",
         "<![CDATA[PAG-2026-000777 01/01/2026 100,00]]> 08/09/2026 640,10",
-        "PAG-2026-000777 01/01/2026 100,00<!--c-->08/09/2026 640,10",
-        "PAG-2026-000777 01/01/2026 100,00<?p x?>08/09/2026 640,10",
+        "PAG-2026-000777 01/01/2026 100,00 <!--c-->08/09/2026 640,10",
+        "PAG-2026-000777 01/01/2026 100,00 <?p x?>08/09/2026 640,10",
         "<m>PAG-2026-000777 01/01/2026 100,00\n08/09/2026 640,10</m>",
         "PAG-2026-000777 01/01/2026 100,00; 08/09/2026 640,10",
     ],
@@ -1151,8 +1151,15 @@ def test_imp02_one_text_node_with_several_possible_records_is_not_excludable(  #
         f'<m protocolo="{P9}" cnpj="{TAX_OTHER}"/>',
         "\n  nota interna\n  segunda linha da nota\n",
         "<n>nota</n><n>outra</n>",
+        '<g versao="1" origem="sistema">nota</g>',
     ],
-    ids=["texto_alheio_unico", "elemento_alheio", "nota_multilinha", "notas_irmas"],
+    ids=[
+        "texto_alheio_unico",
+        "elemento_alheio",
+        "nota_multilinha",
+        "notas_irmas",
+        "atributo_neutro",
+    ],
 )
 def test_imp02_incompatible_or_plain_content_keeps_valid_send(dataset, inner, recovered):  # noqa: F811
     store = rebuilt(dataset, {"comprovantes/xml/c.xml": xml_body(inner, recovered)})
@@ -1231,3 +1238,70 @@ def test_imp02_reordering_neutral_siblings_preserves_identification(tmp_path, re
         assert not result.audit.evidence["gaps"]
         signatures.add(repr(facts_signature(store)))
     assert len(signatures) == 1
+
+
+# --- IMP-02 (rodada 5): unidades atômicas fora dos layouts documentados -------------------
+
+
+@pytest.mark.parametrize("recovered", [False, True])
+@pytest.mark.parametrize(
+    "inner",
+    [
+        '<m anterior="PAG-2026-000777 01/01/2026 100,00">\n    08/09/2026 640,10\n  </m>',
+        '<m p="PAG-2026-000777">08/09/2026 640,10</m>',
+        '<m p="PAG-2026-000777"><!--nota-->08/09/2026 640,10</m>',
+        '<m a="PAG-2026-000777" b="08/09/2026 640,10"/>',
+    ],
+    ids=["codex_atributo_composto", "codex_folha", "codex_folha_comentario", "dois_atributos"],
+)
+def test_imp02_foreign_attribute_never_excludes_other_values(dataset, inner, recovered):  # noqa: F811
+    store = rebuilt(dataset, {"comprovantes/xml/c.xml": xml_body(inner, recovered)})
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE
+
+
+EQUIVALENT = {
+    "alheio": (
+        "<m>PAG-2026-000777 01/01/2026 100,00</m>",
+        "<m>PAG-2026-000777 <!--nota-->01/01/2026 100,00</m>",
+        "<m>PAG-2026-000777 <?p x?>01/01/2026 100,00</m>",
+        "<m>PAG-2026-000777 <![CDATA[01/01/2026 100,00]]></m>",
+        "<m>PAG-2026-000777 01/01/2026 100&#44;00</m>",
+    ),
+    "nota": (
+        "<m>nota interna</m>",
+        "<m><![CDATA[nota interna]]></m>",
+        "<m>nota<!--x--> interna</m>",
+        "<m>nota &amp; interna</m>",
+    ),
+    "indeterminado": (
+        "<m>08/09/2026 640,10</m>",
+        "<m>08/09/2026 <!--x-->640,10</m>",
+        "<m><![CDATA[08/09/2026]]> 640,10</m>",
+    ),
+}
+EXPECTED = {"alheio": Action.SEND, "nota": Action.SEND, "indeterminado": Action.ESCALATE}
+
+
+@pytest.mark.parametrize("kind", sorted(EQUIVALENT))
+def test_imp02_equivalent_syntax_preserves_decision_in_both_modes(tmp_path, kind):
+    """Comentário, PI, CDATA e entidades não alteram o conteúdo nem a decisão."""
+    from tests.test_finance_data import dataset as base
+
+    seen = set()
+    for index, (inner, recovered) in enumerate(
+        (inner, recovered) for inner in EQUIVALENT[kind] for recovered in (False, True)
+    ):
+        root = tmp_path / str(index)
+        root.mkdir()
+        store = rebuilt(
+            base.__wrapped__(root), {"comprovantes/xml/c.xml": xml_body(inner, recovered)}
+        )
+        result = decide(store, clue(Clue.PROTOCOL, P1))
+        with store.read() as db:
+            facts = db.execute(
+                "SELECT o.relevance,o.bounded FROM occurrences o WHERE o.reason IN "
+                "('texto_nao_segmentado','elemento_desconhecido') AND o.file_id IN "
+                "(SELECT file_id FROM sources WHERE path LIKE '%c.xml')"
+            ).fetchall()
+        seen.add((result.row.acao, tuple(sorted(facts))))
+    assert len(seen) == 1 and next(iter(seen))[0] == EXPECTED[kind]
