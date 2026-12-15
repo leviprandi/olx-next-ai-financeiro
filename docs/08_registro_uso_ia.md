@@ -107,3 +107,14 @@ disponíveis com os adaptadores e reuniu regressões e comandos no
 sintéticos. A validação dos dados e a conferência independente das
 autorizações cabem ao candidato na conta pessoal. Pacote 3 e E02 seguem
 bloqueados no escopo desta missão.
+
+## 14/12/2026 — Correção pontual do EML no Pacote 2B
+
+O candidato autorizou a correção a partir de `5919b84` e informou apenas
+resultados agregados. O preflight havia validado o snapshot financeiro,
+3.000 CSV, 3.000 Slack, 6.000 identidades e 200 rótulos. Na conferência EML,
+houve 0/2.000 correspondências exatas e 2.000/2.000 ao ignorar caixa. Codex
+ajustou essa comparação, preservou o ID canônico e adicionou regressões
+sintéticas para diferenças de caixa, correspondência exata, divergências e
+colisões. Foi usado o procedimento de kit completo do Pacote 2B. A retomada
+privada continua a cargo do candidato. Pacote 3 e E02 seguem suspensos.

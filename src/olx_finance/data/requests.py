@@ -235,7 +235,7 @@ def _eml_id(message, filename):
         match = re.fullmatch(r"<([^<>@\s]+)@[^<>@\s]+>", str(headers[0]).strip())
         if not match or headers[0].defects:
             raise RequestFormatError("message_id_invalido")
-        if match[1] != stem:
+        if match[1].casefold() != stem.casefold():
             raise RequestFormatError("identificador_eml_sem_correspondencia")
     if custom and str(custom[0]).strip() != stem:
         raise RequestFormatError("identificador_eml_sem_correspondencia")

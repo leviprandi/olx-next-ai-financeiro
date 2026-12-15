@@ -12,7 +12,7 @@ conclusão e aprovação expressa da validação privada. E02 segue suspenso.
 | --- | --- | --- |
 | CSV dos pedidos | Incompatibilidade confirmada na execução privada | Diagnóstico sanitizado `csv_requests → reference`. Uma data local válida era rejeitada apenas pela ausência de offset. O adaptador valida o horário civil e aplica São Paulo como premissa documentada do layout. Instantes explícitos são convertidos sem alteração do instante. |
 | Slack | Incompatibilidade demonstrada por inspeção | O layout documentado traz `pedido_id`. A lista de chaves antiga o omitia e podia usar `ts` como ID. O envelope oficial exige ID explícito, mantém o ID como texto, resolve `user` contra `id_slack` e converte o instante Unix sem arredondamento. A forma legada em lista continua legível para diagnóstico e os IDs legados por timestamp bloqueiam o preflight. |
-| EML | Compatibilidade sintética, convenção privada pendente | Antes o adaptador ignorava `Message-ID` e podia preferir um `X-Id-Pedido` divergente. Agora confronta o nome-base com a parte local do `Message-ID` quando presente. Ausência do cabeçalho gera contagem específica e requer conferência. Formato ou divergência sem mapeamento comprovado bloqueia a avaliação. O README disponível na DEV documenta um EML por pedido. A grafia exata dos membros e a igualdade com a parte local precisam da conferência privada. |
+| EML | Incompatibilidade confirmada em preflight privado, correção validada em fixtures | Na versão `5919b84`, o diagnóstico sanitizado encontrou 0/2.000 correspondências exatas e 2.000/2.000 ao ignorar caixa. A correção usa `casefold()` na comparação entre o nome-base e a parte local do `Message-ID`. O ID canônico mantém a grafia do nome-base. Se dois membros EML tiverem nomes-base equivalentes por caixa, ambos são rejeitados e contabilizados como `identificador_eml_colisao_de_caixa`. Formatos inválidos e IDs divergentes continuam bloqueantes. A ausência de `Message-ID` mantém seu diagnóstico anterior. |
 | Data nos três canais | Compatibilidade sintética | Offset explícito conserva o instante. EML usa o parser RFC e rejeita offset desconhecido, inclusive `-0000`. O diagnóstico separa ausência, sintaxe inválida, horário ambíguo e horário inexistente. A localização de data civil CSV testa ambos os folds por ida e volta via UTC. O fuso efetivo do gerador CSV ainda é uma premissa. |
 | Referências relativas | Incompatibilidade demonstrada por teste e inspeção | Recuperação usava dia civil local, enquanto o verificador podia usar o dia UTC. Os dois passam a usar São Paulo, com uma regra comum para dia e mês sem ano. Datas e normalização dos comprovantes persistidos são preservadas. |
 | Cadastro | Compatibilidade sintética | Os aliases persistidos já reconhecem `email` e `id_slack`. A área e o nome declarados no pedido ficam sem autoridade. Remetentes ausentes, ambíguos ou conflitantes mantêm AUT-01 e AUT-04. |
@@ -39,6 +39,39 @@ integridade dos IDs e complemento do treino. A inferência permanece restrita
 à fase rotulada escolhida.
 
 ## Retomada na conta pessoal
+
+### Repetir somente o preflight após a correção EML
+
+Use o kit completo do novo commit. Coloque o tar e o manifesto na subpasta
+`/Users/Shared/OLX_Transferencia/olx-pacote2b-eml`. O roteiro abaixo usa os
+mesmos nomes de arquivo e prefixo de extração do kit original. Confira os
+dois hashes contra os valores fornecidos na entrega antes de extrair.
+
+```bash
+(
+  set -e
+  umask 077
+  mkdir -m 700 "$HOME/OLX-Pacote2B-EML"
+  cd "$HOME/OLX-Pacote2B-EML"
+  cp /Users/Shared/OLX_Transferencia/olx-pacote2b-eml/{olx-pacote2b.tar.gz,SHA256SUMS} .
+  shasum -a 256 SHA256SUMS
+  shasum -a 256 -c SHA256SUMS
+  tar -xzf olx-pacote2b.tar.gz
+  cd olx-pacote2b
+  export OLX_BASE="$HOME/OLX/base-extraida"
+  export OLX_P2="$HOME/OLX/validacao-p2-9a2b9af"
+  bash scripts/retomar_pacote2b.sh preflight
+)
+```
+
+Ajuste os caminhos aos mesmos diretórios privados da execução anterior.
+O preflight reutiliza o snapshot existente em modo somente leitura. Confira
+as contagens de 3.000 CSV, 3.000 Slack, 2.000 EML, os 200 IDs rotulados e o
+complemento de 7.800 IDs. A unicidade exata entre canais e a correspondência
+exata com o gabarito continuam obrigatórias. Essa etapa roda sem inferência
+e o resultado permanece pendente até a conferência na conta pessoal.
+
+### Procedimento geral depois do preflight
 
 Transfira o tar do **commit corretivo** para a conta pessoal pelo procedimento
 autorizado em `/Users/Shared/OLX_Transferencia` e confira o SHA-256 informado
@@ -150,7 +183,9 @@ e contagens sanitizadas.
 
 Python 3.14.11 via `uv sync --locked --offline` em ambiente novo, 189
 testes aprovados, Ruff e formatação aprovados. O script de retomada passou
-na validação sintática do Bash.
+na validação sintática do Bash. A correção pontual do EML acrescentou duas
+regressões, totalizando 191 testes aprovados. Ruff e formatação passaram
+novamente.
 
 As regressões sintéticas cobrem os três canais, transições de fuso,
 mudanças de dia, mês e ano, IDs e conflitos, gabarito, complemento, segurança

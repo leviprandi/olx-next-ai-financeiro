@@ -119,10 +119,13 @@ def scan_requests(root, store):
         systemic["eml/diretorio_ausente"] += 1
     else:
         eml_paths = sorted(emls.glob("*.eml"))
+    eml_names = Counter(path.stem.casefold() for path in eml_paths)
     for path in eml_paths:
         try:
             if path.is_symlink():
                 raise RequestFormatError("origem_simbolica")
+            if eml_names[path.stem.casefold()] > 1:
+                raise RequestFormatError("identificador_eml_colisao_de_caixa")
             add(eml_request(path.read_bytes(), path.name, store, observe=observe))
         except RequestFormatError as error:
             issue("eml", str(error))

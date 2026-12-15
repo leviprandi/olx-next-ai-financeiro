@@ -3,6 +3,7 @@ import json
 import sqlite3
 from argparse import Namespace
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import pytest
 
@@ -10,10 +11,12 @@ from evaluation.pacote2 import (
     AUTH_HEADER,
     OFFICIAL_GOLD_HEADER,
     evaluate_results,
+    load_requests,
     parse_authorizations,
     preflight,
     read_gold,
     reconcile_ids,
+    scan_requests,
 )
 from evaluation.pacote2_synthetic import synthetic_store
 from olx_finance.agent.temporal import resolve_date
@@ -107,6 +110,54 @@ def test_eml_message_id_from_and_unknown_offset(snapshot):
     )
     assert conflicted.requester.identity_status == IdentityStatus.CONFLICTING
     assert conflicted.requester.department_id is None
+
+
+def test_eml_message_id_casefold_preserves_canonical_id_and_strict_reconciliation(snapshot):
+    message = (
+        b"Message-ID: <ped-001@example.test>\r\nFrom: U <um@example.test>\r\n"
+        b"Date: Fri, 1 Jan 2027 01:00:00 +0000\r\n\r\nCorpo."
+    )
+    evidence = {}
+    request = eml_request(message, "PED-001.eml", snapshot, observe=evidence.__setitem__)
+    assert request.request_id == "PED-001"
+    assert request.requester.requester_id == "req-1"
+    assert set(evidence) == {"PED-001"}
+    assert reconcile_ids({"PED-001": request}, {"PED-001": None})["rotulados_ausentes"] == 0
+    assert reconcile_ids({"PED-001": request}, {"ped-001": None})["rotulados_ausentes"] == 1
+    with pytest.raises(ValueError, match="sem_correspondencia"):
+        eml_request(b"X-Id-Pedido: ped-001\r\n" + message, "PED-001.eml", snapshot)
+
+
+def test_eml_casefold_collision_blocks_both_members(snapshot, tmp_path, monkeypatch):
+    root = tmp_path / "origens"
+    orders = root / "pedidos"
+    emls = orders / "emails"
+    emls.mkdir(parents=True)
+    (orders / "pedidos.csv").write_text("id_pedido,data_hora,email,texto\n")
+    (orders / "slack_export.json").write_text('{"channel":"sintetico","messages":[]}')
+    message = (
+        b"Message-ID: <ped-001@example.test>\r\nFrom: U <um@example.test>\r\n"
+        b"Date: Fri, 1 Jan 2027 01:00:00 +0000\r\n\r\nCorpo."
+    )
+    # Represente membros de uma origem sensível a caixa mesmo em volumes macOS comuns.
+    alternate = emls / "outra_pasta"
+    alternate.mkdir()
+    first, second = emls / "PED-001.eml", alternate / "ped-001.eml"
+    first.write_bytes(message)
+    second.write_bytes(message)
+    glob = Path.glob
+
+    def members(path, pattern):
+        return iter((first, second)) if path == emls and pattern == "*.eml" else glob(path, pattern)
+
+    monkeypatch.setattr(Path, "glob", members)
+    requests, evidence, report = scan_requests(root, snapshot)
+    assert requests == evidence == {}
+    assert report["validos_por_canal"] == {}
+    assert report["falhas_individuais"] == {"eml/identificador_eml_colisao_de_caixa": 2}
+    assert report["falhas_sistemicas"] == {}
+    with pytest.raises(ValueError, match="pedidos_incompativeis_consulte_preflight"):
+        load_requests(root, snapshot)
 
 
 def test_training_contract_and_exact_official_complement(tmp_path):
