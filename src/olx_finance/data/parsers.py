@@ -36,6 +36,9 @@ class Record:
     fragment: str | None = None
     relevance: str | None = None
     century: int | None = None
+    # Falso quando o trecho abrange mais de um segmento possível (limites não demonstrados):
+    # nenhum sinal dele pode excluí-lo do escopo de um pedido.
+    exclusive: bool = True
 
 
 MAX_FRAGMENT = 8000
@@ -49,6 +52,7 @@ def gap(
     truncated: bool = False,
     fragment: str | None = None,
     relevance: str | None = None,
+    exclusive: bool = True,
 ) -> Record:
     """Lacuna com o trecho original, quando delimitado, para classificar sua relevância."""
     if fragment is not None and len(fragment) > MAX_FRAGMENT:
@@ -60,6 +64,7 @@ def gap(
         reason=reason,
         fragment=fragment,
         relevance=relevance,
+        exclusive=exclusive,
     )
 
 
@@ -406,58 +411,121 @@ def xml(data: bytes) -> Iterator[Record]:
         yield from recover_xml(data)
         return
 
-    def start_tag(node):
-        attributes = " ".join(f'{key}="{value}"' for key, value in node.attrib.items())
-        return f"<{node.tag} {attributes}>" if attributes else f"<{node.tag}>"
+    yield from segments(root, "elemento:1")
 
-    def visit(node, path):
-        """Cada elemento desconhecido preserva a própria evidência (atributos e texto direto).
 
-        A evidência fica associada ao elemento de origem: nunca se combina com a de irmãos,
-        pais ou filhos, e nenhuma forma (folha, vazio, contêiner, misto) a descarta.
-        """
-        if not isinstance(node.tag, str):
-            return
-        if node.tag in XML_RECORDS:
-            if any(child.tag in XML_RECORDS for child in node.iterdescendants()):
-                yield gap(
-                    path,
-                    "xml",
-                    "registros_aninhados",
-                    fragment=etree.tostring(node, encoding="unicode", with_tail=False),
-                )
-            else:
-                yield xml_record(node, path, "intact")
-            return
-        if etree.QName(node).localname in XML_RECORDS:
-            yield gap(
-                path,
-                "xml",
-                "namespace_desconhecido",
-                fragment=etree.tostring(node, encoding="unicode", with_tail=False),
-            )
-            return
-        own = (node.text or "").strip() if not len(node) else ""
-        if node.attrib or own:
-            yield gap(
-                path,
-                "xml",
-                "elemento_desconhecido",
-                fragment=start_tag(node) + (node.text or "") if node.attrib else own,
-            )
-        for number, child in enumerate(node, 1):
-            yield from visit(child, f"{path}/{number}")
-        if len(node) and (
-            (node.text or "").strip() or any((child.tail or "").strip() for child in node)
+def _record_like(node) -> bool:
+    return isinstance(node.tag, str) and etree.QName(node).localname in XML_RECORDS
+
+
+def _start_tag(node) -> str:
+    attributes = " ".join(f'{key}="{value}"' for key, value in node.attrib.items())
+    return f"<{node.tag} {attributes}>" if attributes else f"<{node.tag}>"
+
+
+def _relative(ancestor, node) -> str:
+    """Caminho posicional de ``node`` a partir de ``ancestor``, como na visita principal."""
+    steps = []
+    while node is not ancestor:
+        parent = node.getparent()
+        steps.append(str(parent.index(node) + 1))
+        node = parent
+    return "/" + "/".join(reversed(steps)) if steps else ""
+
+
+def _top_records(node):
+    """Elementos com forma de registro sob ``node`` que não estão dentro de outro deles."""
+    found = []
+    for item in node.iterdescendants():
+        if _record_like(item) and not any(
+            _record_like(parent)
+            for parent in item.iterancestors()
+            if parent is not node and node in parent.iterancestors()
         ):
-            yield gap(
-                f"{path}:texto",
-                "xml",
-                "texto_nao_segmentado",
-                fragment=" ".join([node.text or "", *(child.tail or "" for child in node)]),
-            )
+            found.append(item)
+    return found
 
-    yield from visit(root, "elemento:1")
+
+def _without(node, removed) -> str:
+    """Serialização de ``node`` sem as subárvores removidas; os ``tail`` ficam no lugar."""
+    clone = etree.fromstring(etree.tostring(node, with_tail=False))
+    paths = [_relative(node, item) for item in removed]
+    targets = []
+    for path in paths:
+        target = clone
+        for step in path.strip("/").split("/"):
+            target = target[int(step) - 1]
+        targets.append(target)
+    for target in targets:
+        parent, tail = target.getparent(), target.tail
+        previous = target.getprevious()
+        if tail:
+            if previous is not None:
+                previous.tail = (previous.tail or "") + tail
+            else:
+                parent.text = (parent.text or "") + tail
+        parent.remove(target)
+    return etree.tostring(clone, encoding="unicode", with_tail=False)
+
+
+def _text_segments(node, path):
+    """Cada nó de texto direto é um segmento próprio: texto inicial e cada ``tail``.
+
+    Concatená-los permitiria que o protocolo de um segmento excluísse outro, independente.
+    """
+    if not len(node):
+        return
+    pieces = [(0, node.text), *((number, child.tail) for number, child in enumerate(node, 1))]
+    for number, text in pieces:
+        if (text or "").strip():
+            yield gap(f"{path}:texto:{number}", "xml", "texto_nao_segmentado", fragment=text)
+
+
+def _record_segments(node, path, *, nested: bool):
+    """Elemento com forma de registro. Registros internos são segmentos separados.
+
+    Sem registros internos, um ``pagamento``/``Registro`` íntegro vira registro. Aninhado
+    ou com namespace, é lacuna própria. Com registros internos, a evidência do externo
+    (sem as subárvores internas) e a de cada interno ficam em ocorrências distintas.
+    """
+    inner = _top_records(node)
+    if not inner:
+        if not nested and node.tag in XML_RECORDS:
+            yield xml_record(node, path, "intact")
+        else:
+            reason = "registro_aninhado" if nested else "namespace_desconhecido"
+            fragment = etree.tostring(node, encoding="unicode", with_tail=False)
+            yield gap(path, "xml", reason, fragment=fragment)
+        return
+    yield gap(path, "xml", "registros_aninhados", fragment=_without(node, inner))
+    for item in inner:
+        yield from _record_segments(item, path + _relative(node, item), nested=True)
+
+
+def segments(node, path):
+    """Segmentação estrutural do XML estrito em evidências independentes e com proveniência.
+
+    Segmento demonstrado: um registro; um elemento desconhecido sem filhos (atributos e
+    texto do próprio elemento); os atributos de um contêiner; cada nó de texto direto.
+    A evidência de um segmento nunca é combinada com a de outro nem o exclui.
+    """
+    if not isinstance(node.tag, str):
+        return
+    if _record_like(node):
+        yield from _record_segments(node, path, nested=False)
+        return
+    if len(node):
+        if node.attrib:
+            yield gap(path, "xml", "elemento_desconhecido", fragment=_start_tag(node))
+    elif node.attrib:
+        yield gap(
+            path, "xml", "elemento_desconhecido", fragment=_start_tag(node) + (node.text or "")
+        )
+    elif (node.text or "").strip():
+        yield gap(path, "xml", "elemento_desconhecido", fragment=node.text.strip())
+    for number, child in enumerate(node, 1):
+        yield from segments(child, f"{path}/{number}")
+    yield from _text_segments(node, path)
 
 
 def recover_xml(data: bytes) -> Iterator[Record]:
@@ -506,13 +574,14 @@ def recover_xml(data: bytes) -> Iterator[Record]:
         if start is None:
             if key in XML_RECORDS and not closing:
                 start = offset
-                poisoned = False
+                poisoned = nested = False
                 stack = [] if empty else [key]
             elif key in XML_RECORDS or empty or ":" in key or ATTRIBUTE.search(literal):
                 yield gap(
                     f"caracteres:{offset}-{pos}", "xml", "elemento_nao_segmentado", fragment=literal
                 )
         elif not closing:
+            nested |= key in XML_RECORDS
             poisoned |= key in XML_RECORDS
             if not empty:
                 stack.append(key)
@@ -532,7 +601,14 @@ def recover_xml(data: bytes) -> Iterator[Record]:
             except etree.XMLSyntaxError:
                 poisoned = True
             if poisoned:
-                yield gap(position, "xml", "registro_malformado", fragment=text[start:pos])
+                # Com outro registro iniciado dentro, os limites entre eles não são demonstrados.
+                yield gap(
+                    position,
+                    "xml",
+                    "registro_malformado",
+                    fragment=text[start:pos],
+                    exclusive=not nested,
+                )
                 seen = True
             else:
                 yield xml_record(node, position, "recovered")

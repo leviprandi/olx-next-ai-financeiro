@@ -107,3 +107,13 @@ estimativas: reingestão da ordem de minutos, amostra e 120 de desenvolvimento
 na ordem de dezenas de minutos e reserva de 80 casos de pouco mais de uma hora,
 na latência já medida do Pacote 2, mais a revisão humana de autorizações.
 Somente agregados sanitizados saem da conta pessoal.
+
+## IMP-02 — resolução estrutural (rodada 3)
+
+**Causa:** o parser estrito juntava segmentos XML independentes num único fragmento: textos diretos e `tail` concatenados, atributos de contêiner com o primeiro texto, subárvores com registros aninhados serializadas inteiras. Na recuperação, um registro malformado que continha outro era tratado como delimitado. O protocolo de um segmento excluía os demais.
+
+**Invariante:** um segmento demonstrado (registro, folha desconhecida com atributos e texto, atributos de contêiner, cada nó de texto direto) é avaliado só pela própria evidência. Registros internos ficam em ocorrências separadas. Um trecho que abrange vários registros possíveis não é excluível (`exclusive=False`).
+
+**Propriedades testadas** (`test_imp02_*`): um segmento alheio, antes ou depois e em 7 portadores (texto/tail, folha, atributo de contêiner, aninhamento, registro interno), nunca converte escalonamento em envio, tanto com lacuna relevante quanto com lacuna indeterminada. Um segmento alheio ou plano não bloqueia envio válido (controle positivo). Um fragmento recuperado com vários registros continua bloqueando. Suíte: 358 testes aprovados.
+
+**Limitação:** um registro que atravesse vários nós de texto é avaliado por segmento. Sua parte sem protocolo pode ser excluída só pelo próprio CNPJ divergente, enquanto a parte com o protocolo pedido continua bloqueando.

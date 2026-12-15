@@ -1044,3 +1044,44 @@ def test_imp02_structurally_plain_content_is_still_non_financial(dataset):  # no
         ).fetchall()
     assert got == [("nao_financeiro",)]
     assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND
+
+
+# --- IMP-02 (rodada 3): independência das evidências (metamórfico) ------------------------
+
+RELEVANT = f"{P1} 999,00"  # segmento com o protocolo pedido: lacuna relevante
+INDETERMINATE = "999,00 08/09/2026"  # segmento sem protocolo: incerto, não excluível
+FOREIGN = f"{P9} {TAX_OTHER} 1,00"  # segmento independente e incompatível
+CARRIERS = {
+    "texto_e_tail": "<lote>{a}<br/>{b}</lote>",
+    "dois_tails": "<lote><x/>{a}<y/>{b}</lote>",
+    "folha_e_tail": "<lote><m>{a}</m>{b}</lote>",
+    "tail_e_folha": "<lote><x/>{a}<m>{b}</m></lote>",
+    "atributo_conteiner_e_texto": '<lote><g p="{b}">{a}<i/></g></lote>',
+    "aninhado": "<lote><a><b>{a}</b><c>{b}</c></a></lote>",
+    "registro_externo_e_interno": "<lote><pagamento><descricao>{b}</descricao>"
+    "<pagamento><descricao>{a}</descricao></pagamento></pagamento></lote>",
+}
+
+
+@pytest.mark.parametrize("order", ["antes", "depois"])
+@pytest.mark.parametrize("gap_text", [RELEVANT, INDETERMINATE])
+@pytest.mark.parametrize("carrier", sorted(CARRIERS))
+def test_imp02_foreign_segment_never_turns_escalation_into_send(dataset, carrier, gap_text, order):  # noqa: F811
+    a, b = (gap_text, FOREIGN) if order == "depois" else (FOREIGN, gap_text)
+    if carrier == "atributo_conteiner_e_texto":
+        a, b = gap_text, FOREIGN  # atributo alheio, texto com a lacuna
+    store = rebuilt(dataset, {"comprovantes/xml/seg.xml": CARRIERS[carrier].format(a=a, b=b)})
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE
+
+
+@pytest.mark.parametrize("carrier", sorted(set(CARRIERS) - {"registro_externo_e_interno"}))
+def test_imp02_foreign_and_plain_segments_do_not_block_valid_send(dataset, carrier):  # noqa: F811
+    xml = CARRIERS[carrier].format(a="nota interna", b=FOREIGN)
+    store = rebuilt(dataset, {"comprovantes/xml/seg.xml": xml})
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND
+
+
+def test_imp02_recovered_multi_record_fragment_is_not_exclusive(dataset):  # noqa: F811
+    body = f"<lote><pagamento><protocolo>{P9}</protocolo><pagamento><valor>9</valor></pagamento></lote>"
+    store = rebuilt(dataset, {"comprovantes/xml/rec.xml": body})
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE

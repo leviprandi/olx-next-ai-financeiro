@@ -295,7 +295,7 @@ def add_record(
             reason = "protocolo_nao_verificado"
             state = SourceState.QUARANTINED
     gapped = record.state in ("gap", "truncated")
-    bounded = record.state == "gap" and record.fragment is not None
+    bounded = record.state == "gap" and record.fragment is not None and record.exclusive
     hints = fragments.extract(
         " ".join([record.fragment or "", *(str(v) for v in raw.values() if isinstance(v, str))])
         if gapped
