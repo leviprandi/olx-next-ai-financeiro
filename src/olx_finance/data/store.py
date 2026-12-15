@@ -297,9 +297,7 @@ def add_record(
     gapped = record.state in ("gap", "truncated")
     bounded = record.state == "gap" and record.fragment is not None
     hints = fragments.extract(
-        " ".join(
-            [record.fragment or "", *(str(v) for v in raw.values() if isinstance(v, str))]
-        )
+        " ".join([record.fragment or "", *(str(v) for v in raw.values() if isinstance(v, str))])
         if gapped
         else None
     )
@@ -482,9 +480,7 @@ def inventory_source(db, root, kind, path, extension, encodings):
             ambiguous = undetermined_convention(records)
             count = 0
             for record in records:
-                add_record(
-                    db, file_id, record, centers, bool(centers), block_ambiguous=ambiguous
-                )
+                add_record(db, file_id, record, centers, bool(centers), block_ambiguous=ambiguous)
                 count += 1
             if not count:
                 add_record(

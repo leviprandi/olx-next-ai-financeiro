@@ -39,6 +39,7 @@ from olx_finance.contracts.verification import (
     InvestigationReason,
 )
 from olx_finance.data import normalize as norm
+from olx_finance.data.linkage import aux_incompatible, linked_attributes
 
 from .clues import Clues, Compat, extract_clues, protocol_key
 from .directory import OrgDirectory, normalize_center
@@ -117,7 +118,8 @@ def select_via(candidate: PaymentCandidate, retrieval: RetrievalResult) -> Selec
     top_number = ordered[0].copy_number.value or 0
     group = [o for o in ordered if (o.copy_number.value or 0) == top_number]
     valid = [o for o in group if _valid_via(o)]
-    unknown_via = any(not _present(o.copy_number) for o in ordered)
+    # Uma via de número desconhecido só pode superar a selecionada se esta não for a segunda.
+    unknown_via = any(not _present(o.copy_number) for o in ordered) and top_number < 2
     issues = {i.issue_id: i for i in retrieval.issues}
     registered = [issues[i] for i in candidate.issue_ids if i in issues]
     if not valid or unknown_via:
@@ -142,6 +144,52 @@ def select_via(candidate: PaymentCandidate, retrieval: RetrievalResult) -> Selec
         if _valid_via(o) and o not in group
     }
     return SelectedVia(valid[0], disagreement=len(signatures) > 1 or bool(others - signatures))
+
+
+def _dismissible(issue: DataIssue, candidate: PaymentCandidate, via: PaymentOccurrence) -> bool:
+    """Defeito comprovadamente irrelevante de uma via alternativa (A8).
+
+    Somente campo ausente ou vazio de uma via anterior, sem valor presente que contradiga a
+    via selecionada. Campos inválidos ou ilegíveis podem esconder divergência e permanecem.
+    """
+    if issue.kind != IssueKind.INVALID_FIELD or issue.source is None:
+        return False
+    alternate = next(
+        (
+            o
+            for o in candidate.occurrences
+            if (o.source.file_id, o.source.position)
+            == (issue.source.file_id, issue.source.position)
+        ),
+        None,
+    )
+    if alternate is None or alternate.occurrence_id == via.occurrence_id:
+        return False
+    selected = via.copy_number.value or 0
+    earlier = (
+        alternate.copy_number.value < selected
+        if _present(alternate.copy_number)
+        else selected == 2 and alternate.copy_number.quality != Quality.INVALID
+    )
+    comparable = {"protocol", "supplier_id", "payment_date", "amount_cents", "cost_center"}
+    absent = (Quality.ORIGINAL_ABSENT, Quality.ORIGINAL_EMPTY)
+    if not earlier or any(
+        name in comparable and getattr(alternate, name).quality not in absent
+        for name in issue.affected_fields
+        if name != "copy_number" or _present(alternate.copy_number)
+    ):
+        return False
+    for name in ("supplier_id", "payment_date", "amount_cents", "cost_center"):
+        mine, other = getattr(via, name), getattr(alternate, name)
+        if _present(mine) and _present(other):
+            same = (
+                abs(mine.value) == abs(other.value)
+                if name == "amount_cents"
+                else mine.value == other.value
+            )
+            if not same:
+                return False
+    return True
 
 
 _DEFECTS = {
@@ -345,21 +393,57 @@ class DeterministicVerifier:
             if self._compatibility(request, clues, c, retrieval, c.occurrences)
             != Compat.INCOMPATIBLE
         ]
+        # A2: com protocolo explícito, um auxiliar sem protocolo não concorre como outro
+        # pagamento nem é fundido ao conhecido. Incompatível sai; compatível ou desconhecido
+        # é impedimento interno (lacuna), nunca pedido de esclarecimento ao solicitante.
+        unresolved_aux: list[PaymentCandidate] = []
+        if clues.protocols and any(not c.protocol for c in plausible):
+            linked = linked_attributes(
+                o
+                for c in retrieval.candidates
+                if c.protocol and protocol_key(c.protocol) in clues.protocols
+                for o in c.occurrences
+            )
+            for c in [c for c in plausible if not c.protocol]:
+                plausible.remove(c)
+                if not all(aux_incompatible(o, linked) for o in c.occurrences):
+                    if not c.issue_ids:
+                        raise VerificationError(
+                            DecisionReason.QUALITY, "auxiliar sem protocolo sem defeito registrado"
+                        )
+                    unresolved_aux.append(c)
+        pre_via = None
+        if len(plausible) == 1:
+            try:
+                pre_via = select_via(plausible[0], retrieval).occurrence
+            except _Defect, VerificationError:
+                pre_via = None
         attached = {i for c in retrieval.candidates for i in c.issue_ids}
-        plausible_issues = {i for c in plausible for i in c.issue_ids}
+        by_id = {i.issue_id: i for i in retrieval.issues}
+        dismissed = (
+            {i for i in plausible[0].issue_ids if _dismissible(by_id[i], plausible[0], pre_via)}
+            if pre_via is not None
+            else set()
+        )
+        plausible_issues = {i for c in plausible for i in c.issue_ids} - dismissed
         # Um conflito material de protocolo explicitamente pedido continua relevante
         # mesmo quando um dos indícios de conteúdo refuta todas as suas vias.
         relevant = [
             i
             for i in retrieval.issues
-            if _issue_relevant(i, clues)
+            if i.issue_id not in dismissed
+            and _issue_relevant(i, clues)
             and (
                 i.issue_id not in attached
                 or i.issue_id in plausible_issues
                 or (i.kind == IssueKind.MATERIAL_CONFLICT and bool(clues.protocols))
             )
         ]
-        gaps = [i.issue_id for i in relevant if i.kind in _DEFECTS] + failed_issue_ids
+        gaps = (
+            [i.issue_id for i in relevant if i.kind in _DEFECTS]
+            + failed_issue_ids
+            + [i for c in unresolved_aux for i in c.issue_ids]
+        )
         conflicts = [i.issue_id for i in relevant if i.kind == IssueKind.MATERIAL_CONFLICT]
         ids = [c.candidate_id for c in plausible]
         boundary = complete and not gaps and not conflicts

@@ -103,3 +103,11 @@ compatibilidade estrutural, diagnóstico prévio, reutilização condicional do
 snapshot e retomada privada. O [roteiro 2B](12_pacote_2b_retomada.md) registra
 a inspeção, o procedimento e os gates. Pacote 3 bloqueado até conclusão e
 aprovação expressa da validação privada. E02 permanece suspenso.
+
+## Pacote 2C — Correção financeira consolidada
+
+Em 15/12/2026, o candidato aprovou a missão. Claude Code implementa e integra o
+agrupamento na branch `claude/pacote-2c` a partir de `eaa66ac`. Codex audita só
+em leitura e o candidato recebe uma única transferência após a auditoria
+favorável. Pacote 3 bloqueado e E02 suspenso. Detalhes, versões e roteiro:
+[Pacote 2C](14_pacote_2c_correcao_financeira.md).

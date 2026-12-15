@@ -118,3 +118,14 @@ ajustou essa comparação, preservou o ID canônico e adicionou regressões
 sintéticas para diferenças de caixa, correspondência exata, divergências e
 colisões. Foi usado o procedimento de kit completo do Pacote 2B. A retomada
 privada continua a cargo do candidato. Pacote 3 e E02 seguem suspensos.
+
+## 15/12/2026 — Pacote 2C (correção financeira consolidada)
+
+O candidato autorizou a missão A1–A11 e os commits locais. Claude Code analisou
+o bloqueio generalizado (lacunas sem campos tratadas como desconhecidas),
+implementou a classificação estrutural de lacunas, o confronto de auxiliares, a
+normalização temporal e do Excel, a identidade EML e o ajuste de via, e integrou
+o agrupamento. Os testes sintéticos novos e a verificação local foram
+executados por Claude Code. A auditoria independente é do Codex, em leitura. A
+execução privada continua a cargo do candidato, que revisa as autorizações
+manualmente. Nenhum dado oficial foi acessado.

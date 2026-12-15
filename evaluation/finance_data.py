@@ -15,6 +15,8 @@ from olx_finance.contracts.retrieval import CoverageStatus
 from olx_finance.data.retrieval import SQLiteRetrieval
 from olx_finance.data.store import FinancialStore, build, check_integrity
 
+SYSTEMIC_SHARE = 0.5
+
 
 def inventory(store: FinancialStore) -> dict:
     with store.read() as db:
@@ -41,6 +43,32 @@ def inventory(store: FinancialStore) -> dict:
                 "SELECT count(*) FROM payments WHERE protocol IS NULL"
             ).fetchone()[0],
             "defeitos": dict(db.execute("SELECT code,count(*) FROM issues GROUP BY code")),
+            # A9: reconciliação das populações do snapshot.
+            "ocorrencias_fisicas": db.execute("SELECT count(*) FROM occurrences").fetchone()[0],
+            "ocorrencias_por_relevancia": dict(
+                db.execute("SELECT relevance,count(*) FROM occurrences GROUP BY 1")
+            ),
+            "ocorrencias_por_estado": dict(
+                db.execute("SELECT state,count(*) FROM occurrences GROUP BY 1")
+            ),
+            "protocolos_verificados": db.execute(
+                "SELECT count(*) FROM payments WHERE protocol IS NOT NULL"
+            ).fetchone()[0],
+            "pagamentos_com_via_valida": db.execute(
+                "SELECT count(DISTINCT candidate_id) FROM occurrences WHERE protocol IS NOT NULL "
+                "AND state!='quarentena' AND copy_number IS NOT NULL AND payment_date IS NOT NULL "
+                "AND amount_cents IS NOT NULL AND supplier_id IS NOT NULL"
+            ).fetchone()[0],
+            "lacunas_por_relevancia": dict(
+                db.execute(
+                    "SELECT relevance,count(*) FROM occurrences "
+                    "WHERE parsing IN ('gap','truncated') GROUP BY 1"
+                )
+            ),
+            "lacunas_delimitadas_com_sinal_de_protocolo": db.execute(
+                "SELECT count(DISTINCT o.occurrence_id) FROM occurrences o JOIN fragment_hints h "
+                "ON h.occurrence_id=o.occurrence_id WHERE o.bounded=1 AND h.kind='protocol'"
+            ).fetchone()[0],
             "cadastros": dict(db.execute("SELECT kind,count(*) FROM catalog GROUP BY kind")),
             "qualidade": {
                 field: dict(
@@ -60,6 +88,23 @@ def inventory(store: FinancialStore) -> dict:
                 )
             },
         }
+
+
+def compare_snapshots(args):
+    """Variação agregada entre o diagnóstico do snapshot anterior e o novo, só com contagens."""
+    before = json.loads(external_path(args.before).read_text())
+    after = inventory(FinancialStore(external_path(args.db)))
+
+    def delta(old, new):
+        if isinstance(old, int | float) and isinstance(new, int | float):
+            return {"antes": old, "depois": new, "variacao": new - old}
+        if isinstance(old, dict) and isinstance(new, dict):
+            return {
+                key: delta(old.get(key), new.get(key)) for key in sorted(old.keys() | new.keys())
+            }
+        return {"antes": old, "depois": new}
+
+    return {"comparacao": delta(before, after)}
 
 
 def ingest(args):
@@ -103,7 +148,14 @@ def measure(store, cases):
             )
             metrics["lacunas_excluidas_por_pedido_somadas"] += all_fragments - with_scope
             metrics["duracao_consulta_lacunas_ms"] += scoped.duration_ms
-    return dict(metrics) | {"lacunas_no_snapshot": all_fragments}
+    total = metrics["pedidos_com_consulta_de_lacunas"]
+    share = metrics["pedidos_com_lacuna_relevante"] / total if total else None
+    return dict(metrics) | {
+        "lacunas_no_snapshot": all_fragments,
+        "fracao_pedidos_com_lacuna_relevante": share,
+        # Limiar operacional de alarme, não critério de qualidade: acima dele o bloqueio é sistêmico.
+        "bloqueio_generalizado": share is not None and share > SYSTEMIC_SHARE,
+    }
 
 
 def compare(args):
@@ -142,6 +194,10 @@ def main():
     inspect_parser = commands.add_parser("diagnosticar")
     inspect_parser.add_argument("--db", type=Path, required=True)
     inspect_parser.set_defaults(run=lambda args: inventory(FinancialStore(external_path(args.db))))
+    delta_parser = commands.add_parser("comparar-snapshots")
+    delta_parser.add_argument("--db", type=Path, required=True)
+    delta_parser.add_argument("--before", type=Path, required=True)
+    delta_parser.set_defaults(run=compare_snapshots)
     compare_parser = commands.add_parser("medir-lacunas")
     compare_parser.add_argument("--db", type=Path, required=True)
     compare_parser.add_argument("--split", type=Path, required=True)

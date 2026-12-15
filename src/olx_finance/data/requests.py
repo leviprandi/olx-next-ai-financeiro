@@ -242,6 +242,35 @@ def _eml_id(message, filename):
     return stem, bool(headers)
 
 
+def _from_identity(message) -> tuple[list[str], bool]:
+    """Remetente único e inequívoco. O nome de exibição, a assinatura e o corpo não têm autoridade.
+
+    O parser registra ``UndecodableBytesDefect`` para qualquer byte não ASCII, inclusive UTF-8
+    válido. O cabeçalho é relido somente se os bytes decodificarem estritamente como UTF-8; o
+    parser RFC reavalia o texto e qualquer outro defeito, cabeçalho repetido, múltiplos
+    endereços, endereço não ASCII ou bytes inválidos mantêm o conflito.
+    """
+    raw = [value for key, value in message.raw_items() if key.casefold() == "from"]
+    if not raw:
+        return [], False
+    if len(raw) > 1:
+        return [], True
+    try:
+        text = "".join(re.split(r"\r|\n", str(raw[0]).encode("ascii", "surrogateescape").decode()))
+    except UnicodeError:
+        try:
+            text = "".join(
+                re.split(r"\r|\n", str(raw[0]).encode("ascii", "surrogateescape").decode("utf-8"))
+            )
+        except UnicodeError:
+            return [], True
+    header = policy.default.header_factory("From", text)
+    addresses = [item.addr_spec for item in header.addresses]
+    if header.defects or len(addresses) != 1 or not addresses[0].isascii():
+        return [], True
+    return addresses, False
+
+
 def eml_request(
     data: bytes,
     filename: str,
@@ -264,13 +293,7 @@ def eml_request(
         raise
     except ValueError, TypeError, OverflowError:
         raise RequestFormatError("referencia_invalida") from None
-    from_headers = message.get_all("From", ())
-    addresses = [item.addr_spec for header in from_headers for item in header.addresses]
-    conflict = (
-        len(from_headers) > 1
-        or len(addresses) > 1
-        or any(header.defects for header in from_headers)
-    )
+    addresses, conflict = _from_identity(message)
     request_id, message_id = _eml_id(message, filename)
     body = message.get_body(preferencelist=("plain",))
     if body is None or body.defects or message.defects:

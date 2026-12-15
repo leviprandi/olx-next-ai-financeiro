@@ -11,12 +11,16 @@ from dataclasses import dataclass
 from . import normalize as norm
 
 LOOSE = re.compile(r"(?<![0-9])([0-9]{4})[^0-9]{0,3}([0-9]{6})(?![0-9])")
-TAX_TOKEN = re.compile(r"(?<![0-9])(?:[0-9]{14}|[0-9]{2}\.[0-9]{3}\.[0-9]{3}/[0-9]{4}-[0-9]{2})(?![0-9])")
+TAX_TOKEN = re.compile(
+    r"(?<![0-9])(?:[0-9]{14}|[0-9]{2}\.[0-9]{3}\.[0-9]{3}/[0-9]{4}-[0-9]{2})(?![0-9])"
+)
 DATE_TOKEN = re.compile(
     r"(?<![0-9])(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}[/.-][0-9]{1,2}[/.-][0-9]{2,4}|20[0-9]{6})"
     r"(?![0-9])"
 )
-AMOUNT_TOKEN = re.compile(r"(?<![0-9.,])[+-]?(?:[0-9]{1,3}(?:\.[0-9]{3})+|[0-9]+)[.,][0-9]{2}(?![0-9])")
+AMOUNT_TOKEN = re.compile(
+    r"(?<![0-9.,])[+-]?(?:[0-9]{1,3}(?:\.[0-9]{3})+|[0-9]+)[.,][0-9]{2}(?![0-9])"
+)
 
 # Lacunas cujo conteúdo, sem sinal financeiro forte, não pode ocultar um pagamento.
 STRUCTURAL_REASONS = frozenset(

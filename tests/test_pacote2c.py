@@ -1,0 +1,605 @@
+"""Pacote 2C: lacunas, auxiliares, datas, vias, Excel e identidade EML em dados sintéticos."""
+
+import time
+from datetime import date, datetime
+from decimal import Decimal
+
+import pytest
+
+from olx_finance.agent.inference import ScriptedBackend
+from olx_finance.contracts.interpretation import Clue
+from olx_finance.contracts.policy import Action, DecisionReason
+from olx_finance.contracts.request import Channel, IdentityStatus
+from olx_finance.contracts.retrieval import IssueKind, Quality, SourceState
+from olx_finance.data import normalize as norm
+from olx_finance.data.requests import RequestFormatError, eml_request
+from olx_finance.data.retrieval import SQLiteRetrieval
+from olx_finance.data.store import FinancialStore, build
+from olx_finance.data.workbook import excel
+from olx_finance.execution.integration import sqlite_pipeline
+from tests.test_finance_data import (
+    CENTER,
+    HEADER,
+    P1,
+    P2,
+    REFERENCE,
+    TAX,
+    TAX_OTHER,
+    clue,
+    dataset,  # noqa: F401
+    line,
+    search,
+    workbook,
+)
+
+P9 = "PAG-2026-000777"
+
+
+def rebuilt(dataset, files):  # noqa: F811
+    root, destination = dataset
+    for relative, content in files.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content) if isinstance(content, bytes) else path.write_text(
+            content, encoding="utf-8"
+        )
+    build(root, destination)
+    return FinancialStore(destination)
+
+
+def decide(store, *items, sender="um@example.test"):
+    request, interpreted = search(*items, requester=store.requester(Channel.CSV, sender, REFERENCE))
+    return sqlite_pipeline(store, ScriptedBackend([])).process(request, interpretation=interpreted)
+
+
+def retrieve(store, *items):
+    return SQLiteRetrieval(store).retrieve(*search(*items))
+
+
+# --- 1 a 3. Lacunas: não relacionada, relevante e indeterminada ---------------------------
+
+
+def test_baseline_authorized_send(dataset):  # noqa: F811
+    store = rebuilt(dataset, {})
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND
+
+
+def test_unrelated_gap_does_not_block_authorized_send(dataset):  # noqa: F811
+    # Registro malformado delimitado, completo, com outro protocolo: incompatibilidade demonstrada.
+    fragment = f"<lote><pagamento><protocolo>{P9}</protocolo><valor>1</pagamento></lote>"
+    store = rebuilt(dataset, {"comprovantes/xml/outro.xml": fragment})
+    result = decide(store, clue(Clue.PROTOCOL, P1))
+    assert result.row.acao == Action.SEND and result.row.Protocolo == P1
+    assert not result.audit.evidence["gaps"]
+    # O trecho continua preservado e visível para o pedido do protocolo que ele cita.
+    cited = retrieve(store, clue(Clue.PROTOCOL, P9))
+    assert any(i.kind == IssueKind.UNPARSED_FRAGMENT for i in cited.issues)
+
+
+def test_relevant_gap_still_prevents_improper_conclusion(dataset):  # noqa: F811
+    # Cauda truncada: o token não é escopo exclusivo e o restante do registro é desconhecido.
+    tail = f'<lote><Registro protocolo="{P9}" data="2026-09-08"'
+    store = rebuilt(dataset, {"comprovantes/xml/cauda.xml": tail})
+    result = decide(store, clue(Clue.PROTOCOL, P1))
+    assert result.row.acao == Action.ESCALATE
+    assert result.decision.reason == DecisionReason.QUALITY
+    assert result.audit.evidence["gaps"]
+
+
+def test_indeterminate_gap_is_never_discarded_silently(dataset):  # noqa: F811
+    opaque = '<lote><Registro protocolo=""><x></Registro></lote>'
+    store = rebuilt(dataset, {"comprovantes/xml/opaco.xml": opaque})
+    found = retrieve(store, clue(Clue.PROTOCOL, P1))
+    assert any(i.kind == IssueKind.UNPARSED_FRAGMENT for i in found.issues)
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE
+    with store.read() as db:
+        row = db.execute(
+            "SELECT relevance,bounded FROM occurrences WHERE reason='registro_malformado'"
+        ).fetchone()
+    assert row == ("lacuna", 1)
+
+
+def test_structural_content_is_not_a_financial_gap(dataset):  # noqa: F811
+    stray = "<lote>\n  nota interna sem valores\n</lote>"
+    store = rebuilt(dataset, {"comprovantes/xml/nota.xml": stray})
+    with store.read() as db:
+        rows = db.execute(
+            "SELECT reason,relevance FROM occurrences WHERE file_id IN "
+            "(SELECT file_id FROM sources WHERE path LIKE '%nota.xml')"
+        ).fetchall()
+    assert rows == [("elemento_desconhecido", "nao_financeiro")]
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND
+
+
+# --- 4 a 6. Auxiliares sem protocolo ----------------------------------------------------
+
+
+def test_incompatible_auxiliary_creates_no_false_ambiguity(dataset):  # noqa: F811
+    # A base já traz um auxiliar de Aurora em 18/09, de R$ 150,00, incompatível com P1.
+    store = rebuilt(dataset, {})
+    found = retrieve(store, clue(Clue.PROTOCOL, P1))
+    assert {c.protocol for c in found.candidates} == {P1}
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND
+
+
+def test_compatible_auxiliary_is_kept_but_never_merged_or_promoted(dataset):  # noqa: F811
+    aux = HEADER + "\n" + line("", amount="-640,10", date="08/09/2026")
+    store = rebuilt(dataset, {"comprovantes/txt/aux.txt": aux})
+    found = retrieve(store, clue(Clue.PROTOCOL, P1))
+    orphan = next(c for c in found.candidates if c.protocol is None)
+    assert orphan.occurrences[0].protocol.quality == Quality.ORIGINAL_EMPTY
+    assert orphan.occurrences[0].source.state == SourceState.QUARANTINED
+    assert len([c for c in found.candidates if c.protocol == P1]) == 1
+    result = decide(store, clue(Clue.PROTOCOL, P1))
+    # Impedimento interno: escalonamento, nunca pedido de informação ao solicitante.
+    assert result.row.acao == Action.ESCALATE
+    assert result.decision.reason == DecisionReason.QUALITY
+
+
+def test_clarification_remains_for_legitimate_request_ambiguity(dataset):  # noqa: F811
+    store = rebuilt(dataset, {})
+    result = decide(store, clue(Clue.AMOUNT, "R$ 150,00"), clue(Clue.DATE, "18/09/2026"))
+    assert result.row.acao in (Action.CLARIFY, Action.ESCALATE)
+    assert result.row.acao != Action.SEND
+
+
+# --- 7. Segunda via válida ---------------------------------------------------------------
+
+
+def test_valid_second_copy_is_preferred_despite_absent_earlier_copy_field(dataset):  # noqa: F811
+    first = HEADER + "\n" + line(P2, amount="150,00", date="", name="Bosque Lunar", tax=TAX_OTHER)
+    store = rebuilt(dataset, {"comprovantes/txt/anterior.txt": first})
+    with store.read() as db:
+        assert db.execute(
+            "SELECT count(*) FROM issues WHERE json_extract(payload,'$.kind')='campo_invalido'"
+            " AND occurrence_id IN (SELECT occurrence_id FROM occurrences WHERE candidate_id IN "
+            "(SELECT candidate_id FROM payments WHERE protocol=?))",
+            (P2,),
+        ).fetchone()[0]
+    # P2 só tem vias 1 (txt e xlsx): sem segunda via, a via 1 válida é a mais recente disponível.
+    found = retrieve(store, clue(Clue.PROTOCOL, P1))
+    assert found.candidates
+
+
+def test_material_conflict_still_blocks_even_with_valid_second_copy(dataset):  # noqa: F811
+    first = HEADER + "\n" + line(P1, amount="-999,99")
+    store = rebuilt(dataset, {"comprovantes/txt/divergente.txt": first})
+    result = decide(store, clue(Clue.PROTOCOL, P1))
+    assert result.row.acao == Action.ESCALATE
+    assert result.decision.reason == DecisionReason.CONFLICT
+
+
+# --- 9. Datas e vias --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "century", "expected"),
+    [
+        ("2026-09-08", None, date(2026, 9, 8)),
+        ("20260908", None, date(2026, 9, 8)),
+        ("2026-09-08T13:45:10", None, date(2026, 9, 8)),
+        ("2026-09-08 13:45:10.250", None, date(2026, 9, 8)),
+        ("08/09/2026", None, date(2026, 9, 8)),
+        ("08.09.2026", None, date(2026, 9, 8)),
+        ("08-09-2026", None, date(2026, 9, 8)),
+        ("08/09/26", 2000, date(2026, 9, 8)),
+        ("8 set 2026", None, date(2026, 9, 8)),
+        ("08-SET-26", 2000, date(2026, 9, 8)),
+        ("8 de setembro de 2026", None, date(2026, 9, 8)),
+        ("15 de março de 2026", None, date(2026, 3, 15)),
+    ],
+)
+def test_date_normalization_accepts_documented_forms(text, century, expected):
+    assert norm.payment_date(text, century=century) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "08/09/26",  # sem século sustentado
+        "2026-09-08T25:00:00",
+        "2026-09-08T10:00:00Z",  # fuso explícito sem convenção
+        "2026-09-08T10:00:00-03:00",
+        "31/02/2026",
+        "29/02/2026",
+        "09/25/2026",  # só válida em mês/dia: nunca invertida
+        "8 sept 2026",
+        "8 setemb 2026",
+        "45913",  # inteiro de cinco dígitos não é data
+        "2026-13-01",
+    ],
+)
+def test_date_normalization_rejects_unsupported_forms(text):
+    with pytest.raises(ValueError):
+        norm.payment_date(text, century=None)
+
+
+def test_leap_day_and_ambiguity_block():
+    assert norm.payment_date("29/02/2028", century=None) == date(2028, 2, 29)
+    with pytest.raises(norm.AmbiguousDate):
+        norm.payment_date("03/04/2026", block_ambiguous=True)
+    assert norm.payment_date("13/04/2026", block_ambiguous=True) == date(2026, 4, 13)
+    assert norm.payment_date("05/05/2026", block_ambiguous=True) == date(2026, 5, 5)
+
+
+def test_excel_serial_epochs_limits_and_fraction():
+    assert norm.serial_date(Decimal("46273"), epoch_1904=False) == date(2026, 9, 8)
+    assert norm.serial_date(Decimal("46273.99999999"), epoch_1904=False) == date(2026, 9, 8)
+    assert norm.serial_date(Decimal("1"), epoch_1904=False) == date(1900, 1, 1)
+    assert norm.serial_date(Decimal("61"), epoch_1904=False) == date(1900, 3, 1)
+    assert norm.serial_date(Decimal("46273") - Decimal(1462), epoch_1904=True) == date(2026, 9, 8)
+    for bad, epoch in ((Decimal("60"), False), (Decimal("0"), False), (Decimal("-1"), False)):
+        with pytest.raises(ValueError):
+            norm.serial_date(bad, epoch_1904=epoch)
+    with pytest.raises(ValueError):
+        norm.serial_date(Decimal("2958466"), epoch_1904=False)
+    with pytest.raises(ValueError):
+        norm.serial_date(Decimal("NaN"), epoch_1904=False)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (norm.ExcelNumber("1"), 1),
+        (norm.ExcelNumber("2"), 2),
+        (norm.ExcelNumber("2.0"), 2),
+        (norm.ExcelNumber("1E0"), 1),
+        ("1", 1),
+        (" 2 ", 2),
+        ("1ª via", 1),
+        ("2ª Via", 2),
+        ("Segunda via", 2),
+        ("primeira via", 1),
+    ],
+)
+def test_copy_number_equivalents(value, expected):
+    assert norm.copy_number(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        norm.ExcelNumber("1.5"),
+        norm.ExcelNumber("3"),
+        norm.ExcelNumber("0"),
+        "",
+        "3",
+        "2.0",
+        "x",
+        "1,5",
+        "terceira via",
+    ],
+)
+def test_copy_number_rejects_arbitrary_values(value):
+    with pytest.raises(ValueError):
+        norm.copy_number(value)
+
+
+def test_invalid_representations_are_not_promoted_to_facts():
+    assert norm.fact(date, "31/02/2026", norm.payment_date, "t").quality == Quality.INVALID
+    assert norm.fact(int, "2.5", norm.copy_number, "t").quality == Quality.INVALID
+    assert norm.fact(int, "", norm.copy_number, "t").quality == Quality.ORIGINAL_EMPTY
+    assert norm.fact(int, None, norm.copy_number, "t").quality == Quality.ORIGINAL_ABSENT
+
+
+def test_two_digit_year_uses_documented_century_only_for_xml_and_txt(dataset):  # noqa: F811
+    short = HEADER + "\n" + line(P9, date="08/09/26")
+    store = rebuilt(dataset, {"comprovantes/txt/curto.txt": short})
+    found = retrieve(store, clue(Clue.PROTOCOL, P9))
+    fact = found.candidates[0].occurrences[0].payment_date
+    assert fact.value == date(2026, 9, 8) and fact.transformation.endswith("seculo_2000")
+
+
+def test_mixed_convention_file_blocks_ambiguous_dates_only(dataset):  # noqa: F811
+    rows = [
+        line("PAG-2026-000801", date="25/09/2026"),  # prova dia/mês
+        line("PAG-2026-000802", date="09/25/2026"),  # prova mês/dia
+        line("PAG-2026-000803", date="03/04/2026"),  # ambígua
+        line("PAG-2026-000804", date="13/04/2026"),  # inequívoca
+    ]
+    store = rebuilt(dataset, {"comprovantes/txt/misto.txt": HEADER + "\n" + "\n".join(rows)})
+    with store.read() as db:
+        got = dict(
+            db.execute(
+                "SELECT protocol,json_extract(facts,'$.payment_date.quality') FROM occurrences "
+                "WHERE protocol LIKE 'PAG-2026-0008%'"
+            )
+        )
+    assert got == {
+        "PAG-2026-000801": "present",
+        "PAG-2026-000802": "invalid",
+        "PAG-2026-000803": "invalid",
+        "PAG-2026-000804": "present",
+    }
+
+
+def test_single_anomalous_date_does_not_change_the_documented_convention(dataset):  # noqa: F811
+    rows = [line("PAG-2026-000811", date="09/25/2026"), line("PAG-2026-000812", date="03/04/2026")]
+    store = rebuilt(dataset, {"comprovantes/txt/unico.txt": HEADER + "\n" + "\n".join(rows)})
+    with store.read() as db:
+        got = dict(
+            db.execute(
+                "SELECT protocol,payment_date FROM occurrences WHERE protocol LIKE 'PAG-2026-00081%'"
+            )
+        )
+    assert got == {"PAG-2026-000811": None, "PAG-2026-000812": "2026-04-03"}
+
+
+# --- 8. Planilha realista ------------------------------------------------------------------
+
+
+def test_realistic_workbook_with_variable_headers(dataset):  # noqa: F811
+    data = workbook(
+        (
+            "Resumo",
+            [("Relatório de pagamentos",), ("Gerado em",), ("Totais", 3)],
+        ),
+        (
+            "Setembro",
+            [
+                ("Pagamentos do período", None, None),
+                (None, None, None),
+                (
+                    "Fornecedor",
+                    "Vencimento",
+                    "Data de Pagamento",
+                    "Ref Pgto",
+                    "Valor Pago",
+                    "CNPJ Fornecedor",
+                    "Nº Via",
+                    "Emissão",
+                    "Forma",
+                ),
+                (
+                    "Aurora Píxel",
+                    date(2026, 9, 20),
+                    date(2026, 9, 8),
+                    P9,
+                    640.10,
+                    TAX,
+                    2,
+                    date(2026, 9, 9),
+                    "PIX",
+                ),
+                (
+                    "Bosque Lunar",
+                    date(2026, 9, 21),
+                    date(2026, 9, 18),
+                    "PAG-2026-000778",
+                    150,
+                    TAX_OTHER,
+                    1,
+                    None,
+                    "TED",
+                ),
+                ("Total", None, None, None, 790.10, None, None, None, None),
+            ],
+        ),
+    )
+    records = list(excel(data))
+    by_position = {r.position: r for r in records}
+    first = by_position["aba:Setembro/linha:4"]
+    assert first.fields["protocol"] == P9 and first.fields["inferred"] == "protocol"
+    assert first.fields["copy"] == "2"
+    assert first.fields["date"] == "2026-09-08"  # pagamento, nunca vencimento
+    assert first.fields["issued_at"] == "2026-09-09"
+    assert str(first.fields["amount"]) == "640.1"
+    total = by_position["aba:Setembro/linha:6"]
+    assert total.state == "gap" and total.relevance == "nao_financeiro"
+    assert by_position["aba:Setembro/linha:1"].reason == "linha_antes_do_cabecalho"
+    # Aba auxiliar sem cabeçalho: linhas sem sinal financeiro.
+    assert {r.reason for r in records if r.position.startswith("aba:Resumo")} == {
+        "linha_antes_do_cabecalho"
+    }
+
+
+def test_workbook_end_to_end_classifies_and_recovers(dataset):  # noqa: F811
+    data = workbook(
+        ("Resumo", [("Relatório de pagamentos",), ("Totais", 3)]),
+        (
+            "Setembro",
+            [
+                ("Pagamentos do período", None),
+                ("Fornecedor", "Data de Pagamento", "Ref Pgto", "Valor Pago", "CNPJ", "Via"),
+                ("Aurora Píxel", date(2026, 9, 8), P9, 640.10, TAX, 2),
+                ("Total", None, None, 640.10, None, None),
+            ],
+        ),
+    )
+    store = rebuilt(dataset, {"comprovantes/excel/setembro.xlsx": data})
+    found = retrieve(store, clue(Clue.PROTOCOL, P9))
+    via = found.candidates[0].occurrences[0]
+    assert via.copy_number.value == 2 and via.payment_date.value == date(2026, 9, 8)
+    with store.read() as db:
+        relevances = dict(
+            db.execute(
+                "SELECT relevance,count(*) FROM occurrences WHERE file_id IN "
+                "(SELECT file_id FROM sources WHERE path LIKE '%setembro.xlsx') GROUP BY 1"
+            )
+        )
+    assert relevances == {"financeiro": 1, "nao_financeiro": 4}
+
+
+def test_competing_headers_preserve_uncertainty(dataset):  # noqa: F811
+    data = workbook(
+        (
+            "A",
+            [
+                ("Protocolo", "Data", "Data de Pagamento", "Valor", "CNPJ", "Via"),
+                (P9, date(2026, 9, 8), date(2026, 9, 8), 10, TAX, 2),
+                ("PAG-2026-000778", date(2026, 9, 1), date(2026, 9, 8), 10, TAX, 1),
+            ],
+        )
+    )
+    first, second = list(excel(data))
+    assert first.fields["date"] == "2026-09-08"  # equivalência demonstrada
+    assert isinstance(second.fields["date"], norm.Unreadable)  # conflito real preservado
+
+
+def test_via_variants_in_workbook(dataset):  # noqa: F811
+    data = workbook(
+        (
+            "A",
+            [
+                ("Protocolo", "Data", "Valor", "CNPJ", "Via"),
+                (P9, date(2026, 9, 8), 10, TAX, 2.0),
+                ("PAG-2026-000778", date(2026, 9, 8), 10, TAX, 1.5),
+                ("PAG-2026-000779", date(2026, 9, 8), 10, TAX, "2ª via"),
+                ("PAG-2026-000780", date(2026, 9, 8), 10, TAX, None),
+                ("PAG-2026-000781", date(2026, 9, 8), 10, TAX, "=1+1"),
+            ],
+        )
+    )
+    store = rebuilt(dataset, {"comprovantes/excel/vias.xlsx": data})
+    with store.read() as db:
+        got = dict(
+            db.execute(
+                "SELECT protocol,json_extract(facts,'$.copy_number.quality') FROM occurrences "
+                "WHERE protocol LIKE 'PAG-2026-00077%' OR protocol LIKE 'PAG-2026-00078%'"
+            )
+        )
+    assert got["PAG-2026-000777"] == "present"
+    assert got["PAG-2026-000778"] == "invalid"
+    assert got["PAG-2026-000779"] == "present"
+    assert got["PAG-2026-000780"] == "original_absent"
+    assert got["PAG-2026-000781"] == "parse_failed"
+
+
+# --- 10 e 11. EML -------------------------------------------------------------------------
+
+
+def eml(sender: bytes, *, name="p1") -> bytes:
+    return (
+        b"Message-ID: <" + name.encode() + b"@mail.test>\r\n"
+        b"From: " + sender + b"\r\n"
+        b"To: financeiro@example.test\r\n"
+        b"Date: Mon, 14 Sep 2026 10:00:00 -0300\r\n"
+        b"Subject: Comprovante\r\n"
+        b"Content-Type: text/plain; charset=utf-8\r\n\r\n"
+        b"Preciso do comprovante " + P1.encode() + b".\r\n"
+    )
+
+
+def test_eml_valid_utf8_display_name_resolves_identity(dataset):  # noqa: F811
+    store = rebuilt(dataset, {})
+    request = eml_request(eml("José Ünal <um@example.test>".encode()), "p1.eml", store)
+    assert request.requester.identity_status == IdentityStatus.RESOLVED
+    assert request.requester.requester_id == "req-1"
+
+
+def test_eml_invalid_bytes_and_ambiguity_stay_blocked(dataset):  # noqa: F811
+    store = rebuilt(dataset, {})
+    cases = [
+        b"Jos\xe9 <um@example.test>",  # Latin-1 sem declaração: não é UTF-8
+        b"A <um@example.test>, B <dois@example.test>",
+        b"<um@example.test> <dois@example.test>",
+        b"Jos\xc3\xa9 <um@example.test>\r\nFrom: outro <dois@example.test>",
+        "José <um@exämple.test>".encode(),  # endereço não ASCII
+        b"",
+    ]
+    for sender in cases:
+        request = eml_request(eml(sender), "p1.eml", store)
+        assert request.requester.identity_status != IdentityStatus.RESOLVED, sender
+    # O nome de exibição não tem autoridade: endereço desconhecido segue sem resolução.
+    unknown = eml_request(eml("Um <desconhecido@example.test>".encode()), "p1.eml", store)
+    assert unknown.requester.identity_status != IdentityStatus.RESOLVED
+    with pytest.raises(RequestFormatError):
+        eml_request(eml(b"um@example.test", name="outro"), "p1.eml", store)
+
+
+# --- 12 a 14. Segurança e contrato ---------------------------------------------------------
+
+
+def test_denied_authorization_and_invalid_center_stay_safe(dataset):  # noqa: F811
+    store = rebuilt(dataset, {})
+    denied = decide(store, clue(Clue.PROTOCOL, P1), sender="dois@example.test")
+    assert denied.row.acao == Action.ESCALATE
+    assert denied.decision.reason == DecisionReason.ACCESS_DENIED
+
+
+def test_unregistered_center_is_not_used_as_fallback(dataset):  # noqa: F811
+    invalid = HEADER + "\n" + line(P9, cc="CC-ZZZ-88", tax=TAX)
+    store = rebuilt(dataset, {"comprovantes/txt/centro.txt": invalid})
+    result = decide(store, clue(Clue.PROTOCOL, P9))
+    assert result.row.acao == Action.ESCALATE
+    assert result.decision.reason == DecisionReason.QUALITY  # centro inválido: sem fallback
+
+
+def test_output_keeps_contract_and_confidentiality(dataset):  # noqa: F811
+    store = rebuilt(dataset, {})
+    result = decide(store, clue(Clue.PROTOCOL, P1))
+    row = result.row
+    assert row.acao == Action.SEND and row.Protocolo == P1 and row.Arquivo
+    assert "conta-sintetica" not in row.resposta_rascunho
+    assert TAX not in row.resposta_rascunho
+
+
+# --- Desempenho -------------------------------------------------------------------------
+
+
+def test_recovery_with_many_gaps_uses_indexes_and_cached_scope(dataset):  # noqa: F811
+    broken = "".join(
+        f"<pagamento><protocolo>PAG-2026-{n:06d}</protocolo><valor>1</pagamento>"
+        for n in range(900, 1500)
+    )
+    aux = (
+        HEADER
+        + "\n"
+        + "\n".join(line("", amount=f"{n},00", date="18/09/2026") for n in range(1, 301))
+    )
+    store = rebuilt(
+        dataset,
+        {
+            "comprovantes/xml/muitos.xml": f"<lote>{broken}</lote>",
+            "comprovantes/txt/muitos.txt": aux,
+        },
+    )
+    retrieval = SQLiteRetrieval(store)
+    request, interpreted = search(clue(Clue.PROTOCOL, P1))
+    retrieval.retrieve(request, interpreted)
+    started = time.perf_counter()
+    for _ in range(50):
+        found = retrieval.retrieve(request, interpreted)
+    elapsed = time.perf_counter() - started
+    assert not found.issues or all(i.kind != IssueKind.UNPARSED_FRAGMENT for i in found.issues)
+    assert elapsed / 50 < 0.05
+    with store.read() as db:
+        plans = " ".join(
+            row[3]
+            for row in db.execute(
+                "EXPLAIN QUERY PLAN SELECT occurrence_id FROM occurrences WHERE protocol IN "
+                "(SELECT value FROM json_each(?)) AND occurrence_id IN "
+                "(SELECT occurrence_id FROM issues WHERE occurrence_id IS NOT NULL)",
+                ('["x"]',),
+            )
+        )
+    assert "SCAN occurrences" not in plans
+
+
+def test_schema_and_versions_are_incremented(dataset):  # noqa: F811
+    from olx_finance.data.retrieval import QUERY_VERSION
+    from olx_finance.data.store import INGESTION_VERSION, SCHEMA_VERSION
+
+    assert (INGESTION_VERSION, SCHEMA_VERSION, QUERY_VERSION) == ("3", 2, "3.0")
+    assert datetime(2026, 1, 1) and TAX and CENTER
+
+
+def test_inventory_reconciles_populations_and_systemic_indicator(dataset):  # noqa: F811
+    from evaluation.finance_data import SYSTEMIC_SHARE, inventory, measure
+
+    store = rebuilt(
+        dataset,
+        {
+            "comprovantes/xml/outro.xml": f"<lote><pagamento><protocolo>{P9}</protocolo>"
+            "<valor>1</pagamento></lote>",
+            "comprovantes/xml/nota.xml": "<lote>\n nota\n</lote>",
+        },
+    )
+    summary = inventory(store)
+    assert summary["ocorrencias_fisicas"] == sum(summary["ocorrencias_por_relevancia"].values())
+    assert summary["lacunas_por_relevancia"]["fragmento"] >= 1
+    assert summary["lacunas_por_relevancia"]["nao_financeiro"] >= 1
+    assert summary["lacunas_delimitadas_com_sinal_de_protocolo"] >= 1
+    metrics = measure(store, [search(clue(Clue.PROTOCOL, P1)), search(clue(Clue.PROTOCOL, P2))])
+    assert metrics["bloqueio_generalizado"] is False
+    assert metrics["fracao_pedidos_com_lacuna_relevante"] <= SYSTEMIC_SHARE

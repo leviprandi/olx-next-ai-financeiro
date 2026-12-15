@@ -140,7 +140,7 @@ def cell_value(cell, evidence: CellEvidence, key: str) -> str | None:
     if cell.data_type in ("f", "e"):
         return Unreadable(str(cell.value) if isinstance(cell.value, str) else "formula")
     value = str(cell.value)
-    if key == "date" and raw is not None:
+    if key in ("date", "issued_at") and raw is not None:
         if isinstance(raw, ExcelNumber) and cell.is_date:
             try:
                 day = serial_date(Decimal(raw), epoch_1904=not evidence.has_1900_epoch)
@@ -177,7 +177,7 @@ OTHER_LABELS = frozenset(
 CRITICAL = ("protocol", "date", "amount", "tax_id", "center", "copy")
 ASSIGN_SHARE = 0.9
 HOLD_SHARE = 0.25
-TOTAL = re.compile(r"(?:sub)?totais?\b|soma\b")
+TOTAL = re.compile(r"(?:sub)?(?:total|totais)\b|soma\b")
 
 
 def worksheet_headings(row) -> list[str | None] | None:
@@ -236,11 +236,7 @@ def infer_columns(columns, header, rows, numbers):
     assigned, uncertain = {}, set()
     texts = {}
     for index in unmapped:
-        cells = [
-            row[index]
-            for _, row in rows
-            if index < len(row) and row[index].value is not None
-        ]
+        cells = [row[index] for _, row in rows if index < len(row) and row[index].value is not None]
         texts[index] = [
             (str(cell_value(cell, numbers, "")), cell)
             for cell in cells
@@ -252,9 +248,7 @@ def infer_columns(columns, header, rows, numbers):
         shares = {}
         for index, items in texts.items():
             if items:
-                shares[index] = sum(accepts(field, text, cell) for text, cell in items) / len(
-                    items
-                )
+                shares[index] = sum(accepts(field, text, cell) for text, cell in items) / len(items)
         strong = [index for index, share in shares.items() if share >= ASSIGN_SHARE]
         if len(strong) == 1 and field != "copy":
             assigned[field] = strong[0]

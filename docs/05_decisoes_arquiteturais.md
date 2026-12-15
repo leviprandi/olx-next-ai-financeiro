@@ -272,3 +272,12 @@ Este documento consolida D01–D34, preservando `03_regras_negocio.md` v1.0, com
 - v1.1: esclarecimento D02/D13 (um SGBD, duas bases SQLite) e D32 (isolamento efetivo pelo mecanismo mais simples verificável), conforme solicitação expressa do candidato. Recebido parecer independente com veredito de aprovação com ressalvas não impeditivas. As propostas A–D e observações de implementação do parecer ainda não foram ratificadas por este documento. O Pacote 0 continua condicionado à autorização do candidato; liberação de 1A/1B depende dos gates de contratos e isolamento. Nenhuma implementação, instalação, commit ou publicação foi realizada.
 
 - v1.2: ratificação final de D01–D34, aceitação dos encaminhamentos A–D e observações complementares, registro do ambiente DEV preparado pelo candidato e autorização do Pacote 0. Worktrees, contratos, benchmark, testes e integração pendentes; nenhum novo resultado medido. Versões anteriores preservadas.
+
+## 9. Decisões operacionais do Pacote 2C (15/12/2026)
+
+Sem alterar D01–D34. Lacuna deixa de ser lida como universal: o escopo de um trecho
+depende de evidência estrutural, e a ausência de evidência nunca vale incompatibilidade.
+Só trecho delimitado com protocolo ou CNPJ contradizendo o pedido sai do escopo. Auxiliar
+sem protocolo nunca é identidade, e seu impedimento é interno, sem pedido de informação.
+Convenção de data indeterminada é preservada como invalidez, nunca invertida. Ingestão 3,
+esquema 2 e consulta 3.0. Detalhes em [14_pacote_2c_correcao_financeira.md](14_pacote_2c_correcao_financeira.md).

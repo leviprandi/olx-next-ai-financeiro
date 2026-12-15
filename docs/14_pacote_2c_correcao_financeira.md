@@ -1,0 +1,96 @@
+# Pacote 2C — Correção financeira consolidada
+
+O candidato aprovou integralmente a missão em 15/12/2026. A branch
+`claude/pacote-2c` parte de `eaa66ac` e integra `ee45df6` (agrupamento) com
+merge `--no-ff`, preservando sua história e testes. A partição privada
+(194 grupos, 120/80) continua congelada e só é verificada. Claude Code
+implementa e integra. Codex audita em modo somente leitura. Pacote 3 bloqueado
+e E02 suspenso. A validação desta entrega usa somente fixtures sintéticas.
+
+## Causa raiz do bloqueio generalizado
+
+Um registro em quarentena sem campos tinha todos os atributos `NULL`. A cláusula
+de campo desconhecido tratava `NULL` como possível correspondência, e a lacuna
+entrava no escopo de qualquer pedido. Os auxiliares sem protocolo seguiam a mesma
+regra. Isso é um defeito do contrato entre parser, persistência, recuperação e
+verificador, e não um problema de decisão final.
+
+## Correções por achado
+
+| Achado | Correção |
+| --- | --- |
+| A1 | Cada ocorrência recebe `relevance`: `financeiro`, `auxiliar`, `fragmento`, `lacuna` ou `nao_financeiro`, e `bounded`. Os parsers guardam o trecho original (limite 8.000 caracteres, acima disso o trecho é truncado). `data/fragments.py` extrai sinais (protocolo, token frouxo, CNPJ, data, valor). Sinal forte é protocolo, CNPJ ou data com valor. Só são `nao_financeiro` os trechos delimitados, sem sinal forte, de motivo estrutural (preâmbulo, linha de total, texto fora de registro, aba ou arquivo vazio). `fragment_hints` indexa os sinais. A recuperação só retira um trecho **delimitado** quando seu protocolo ou CNPJ contradiz o pedido. Trecho truncado, sem sinal comparável ou compatível permanece e bloqueia como antes. Um token nunca vira identidade, e `bounded=0` nunca é excluído. Não há marca `NULL` como correspondência positiva. |
+| A2 | Com protocolo explícito, o auxiliar é confrontado com fornecedor, data e valor presentes nas ocorrências do protocolo (`data/linkage.py`, usado pela recuperação e pelo verificador). Se um atributo presente diverge, o auxiliar sai. Se é compatível ou desconhecido, permanece como lacuna interna: nunca é fundido, promovido nem gera pedido de informação (escalonamento por qualidade). |
+| A3 | `payment_date` aceita ISO com horário local válido, `/`, `.`, `-`, mês abreviado ou completo em português (correspondência exata, sem acento), ano curto só com século declarado (XML/TXT: 2000, hipótese da auditoria exploratória, transformação `data_civil_ano_curto_seculo_2000`), serial Excel por épocas 1900/1904 (serial 60, limites, fração de dia descartada sem arredondar e só com estilo de data). Fuso explícito, horário inválido, inteiro sem estilo de data e calendário inválido são rejeitados. |
+| A4 | Dia/mês continua o padrão documentado. Nenhuma data é invertida. Um arquivo que **prova as duas ordens** (algum `dd>12` e algum `mm>12`) tem a convenção indeterminada, e suas datas válidas nas duas ordens viram `invalid` (original preservado). Uma única anomalia não altera a convenção. |
+| A5/A11 | Cabeçalhos repetidos para o mesmo campo: equivalência demonstrada é aceita, conflito vira `Unreadable`. Campos críticos sem alias só são atribuídos por conteúdo estrutural exato (≥90% da coluna, coluna única, sem concorrente). Se uma coluna sem alias puder conter o campo e a atribuição não for demonstrada, o campo permanece incerto. Rótulos não financeiros (vencimento etc.) não geram incerteza nem são tomados por pagamento. Vias: numéricos Excel integralmente iguais a 1 ou 2 e rótulos exatos (`2ª via`, `segunda via`, `via 2`). Frações, vazio, fórmulas, erros e `3` continuam inválidos. Nunca se presume a primeira via. Aliases novos: `nº via`, `emitido em`, `data de emissão`. |
+| A6 | `UndecodableBytesDefect` ocorre para qualquer byte não ASCII. O `From` único é relido só se os bytes decodificam em UTF-8 estrito. O parser RFC reavalia o texto, e exige-se zero defeitos, exatamente um endereço ASCII, um único cabeçalho. Bytes inválidos, vários endereços, cabeçalhos repetidos e endereço não ASCII continuam em conflito. Message-ID e colisões intactos. |
+| A7 | Sem refatoração de exceções. Regressão localizada: um arquivo XML em que todo registro é lacuna não gera mais a lacuna genérica `sem_registro_recuperado`. |
+| A8 | Uma via de número desconhecido só bloqueia se a via selecionada não for a 2. O defeito de uma via **anterior** só é dispensado se o campo estiver ausente ou vazio e nenhum valor presente contradiz a via selecionada. Campo inválido ou ilegível, conflito material e via sem resolução continuam bloqueando. Não há combinação de campos entre ocorrências. |
+| A9 | `inventory` reconcilia ocorrências físicas, por relevância e estado, protocolos verificados, auxiliares, quarentena, pagamentos com via válida e lacunas. |
+| A10 | Normalização de protocolo inalterada. Há só um token frouxo `AAAANNNNNN` para refutar trechos, sem relaxar a identidade. |
+
+## Versões
+
+`INGESTION_VERSION` 3, esquema 2, `QUERY_VERSION` 3.0 e revisão de entrada `2c`.
+O snapshot v2 permanece legível pelo código anterior e é rejeitado por este
+(`versao_financeira_incompativel`). Checkpoints e decisões 2B são invalidados
+pelo hash de configuração. Os artefatos congelados de avaliação são conferidos
+por ID e hash no preflight.
+
+## Verificação (DEV, sintética)
+
+`uv sync --locked`, `pytest` (267 testes), `ruff check`, `ruff format --check` e
+`git diff --check` passaram. Os testes novos (`tests/test_pacote2c.py`) cobrem os
+14 cenários obrigatórios. Três expectativas antigas de `test_finance_data.py`
+mudaram porque codificavam o defeito (auxiliar de outro fornecedor e trecho
+truncado): o auxiliar incompatível sai do escopo, o trecho truncado continua
+relevante a todo pedido que não o refute, e a cobertura de segurança foi mantida
+com fixtures próprias. Desempenho: 900 trechos e 300 auxiliares, recuperação
+inferior a 50 ms por pedido, com o escopo dos trechos carregado uma vez por
+snapshot. Consultas por protocolo usam índice.
+
+## Limitações
+
+- O trecho em lacuna é classificado e indexado, mas seus campos não são
+  recuperados para virar fato. Só a recuperação já existente (registro XML
+  íntegro isolado) produz `recuperada_validada`.
+- Os conteúdos reais podem usar formatos de data, via ou cabeçalho que a
+  inspeção sanitizada não revelou. Eles continuam `invalid` ou incertos, não
+  são promovidos a fato.
+- Com um protocolo ausente do snapshot, auxiliares sem protocolo mantêm a busca
+  inconclusiva, em vez de ausência conclusiva.
+- Ano curto assume século 2000 (hipótese documentada, escopo XML/TXT).
+- O limiar `SYSTEMIC_SHARE`=0,5 é só alarme operacional.
+
+## Execução privada consolidada
+
+O roteiro `scripts/executar_pacote2c.sh` reutiliza o 2B e `evaluation`. As
+estimativas de tempo abaixo são **estimativas**, não medições.
+
+```bash
+export OLX_BASE="$HOME/OLX/base-extraida"
+export OLX_P2="$HOME/OLX/validacao-p2-9a2b9af"
+export OLX_OLD_DIAGNOSTIC=/caminho/diagnostico-anterior.json   # opcional
+export OLX_CASES=/caminho/casos-desenvolvimento.jsonl          # opcional
+
+bash scripts/executar_pacote2c.sh conferir   # kit, versões, testes
+bash scripts/executar_pacote2c.sh particao   # só verifica a partição congelada
+bash scripts/executar_pacote2c.sh snapshot   # reconstrução única, novo arquivo
+bash scripts/executar_pacote2c.sh preflight  # preflight e reconciliação dos 8.000
+bash scripts/executar_pacote2c.sh bloqueio   # antes/depois e indicador de bloqueio
+bash scripts/executar_pacote2c.sh retomar    # amostra e 120 de desenvolvimento
+bash scripts/executar_pacote2c.sh autorizar desenvolvimento  # após revisão humana
+bash scripts/executar_pacote2c.sh congelar
+bash scripts/executar_pacote2c.sh reserva
+bash scripts/executar_pacote2c.sh medir
+bash scripts/executar_pacote2c.sh projetar
+```
+
+Os resultados novos vão para `$OLX_P2/pacote2c`, e o snapshot anterior é
+preservado. Interromper e reportar se o `bloqueio` acusar bloqueio
+generalizado, se o preflight bloquear ou se houver envio indevido. As
+estimativas: reingestão da ordem de minutos, amostra e 120 de desenvolvimento
+na ordem de dezenas de minutos e reserva de 80 casos de pouco mais de uma hora,
+na latência já medida do Pacote 2, mais a revisão humana de autorizações.
+Somente agregados sanitizados saem da conta pessoal.

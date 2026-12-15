@@ -493,7 +493,7 @@ def test_minimized_false_ambiguity_measure(store_with_tail):
     assert metrics["pedidos_com_lacuna_relevante"] == 2
     # O campo inválido do terceiro protocolo também entra no contrafactual global.
     assert metrics["pedidos_em_que_escopo_excluiu_lacunas"] == 2
-    assert metrics["lacunas_excluidas_por_pedido_somadas"] == 3
+    assert metrics["lacunas_excluidas_por_pedido_somadas"] == 4
     assert "Aurora" not in json.dumps(metrics)
 
 

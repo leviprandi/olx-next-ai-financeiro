@@ -97,8 +97,15 @@ ALIASES = {
     "center": ("centro custo", "centro de custo", "cc", "cod cc"),
     "method": ("forma", "tipo", "forma pagamento", "meio pagamento", "modalidade"),
     "destination": ("conta", "conta destino", "conta de destino", "codigo barras"),
-    "copy": ("via", "n via", "numero via", "segunda via"),
-    "issued_at": ("emitido", "data emissao", "emissao"),
+    "copy": ("via", "n via", "no via", "num via", "numero via", "numero da via", "segunda via"),
+    "issued_at": (
+        "emitido",
+        "emitido em",
+        "data emissao",
+        "data de emissao",
+        "dt emissao",
+        "emissao",
+    ),
 }
 HEADINGS = {alias: key for key, aliases in ALIASES.items() for alias in aliases}
 
@@ -405,9 +412,7 @@ def xml(data: bytes) -> Iterator[Record]:
                     f"{path}:texto",
                     "xml",
                     "texto_nao_segmentado",
-                    fragment=" ".join(
-                        [node.text or "", *(child.tail or "" for child in node)]
-                    ),
+                    fragment=" ".join([node.text or "", *(child.tail or "" for child in node)]),
                 )
 
     yield from visit(root, "elemento:1")
@@ -486,6 +491,7 @@ def recover_xml(data: bytes) -> Iterator[Record]:
                 poisoned = True
             if poisoned:
                 yield gap(position, "xml", "registro_malformado", fragment=text[start:pos])
+                seen = True
             else:
                 yield xml_record(node, position, "recovered")
                 seen = True

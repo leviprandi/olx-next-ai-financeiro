@@ -89,9 +89,7 @@ def separated_parts(value: str) -> tuple[int, int] | None:
     return None
 
 
-def payment_date(
-    value: str, *, century: int | None = None, block_ambiguous: bool = False
-) -> date:
+def payment_date(value: str, *, century: int | None = None, block_ambiguous: bool = False) -> date:
     """Data civil de pagamento. Ano curto exige século explicitamente sustentado pelo layout.
 
     Instantes com fuso explícito não têm convenção temporal fundamentada e são rejeitados.
