@@ -66,6 +66,25 @@ def extract(text: str | None) -> Hints:
     )
 
 
+def single_record_text(text: str) -> bool:
+    """Texto livre cujos limites cabem num único registro possível.
+
+    Nenhum limite estrutural separa as partes de um mesmo nó de texto (linhas, CDATA
+    fundido, sequências na mesma linha). Mais de uma linha não vazia ou mais de um sinal
+    do mesmo tipo (protocolo, CNPJ, data, valor) indica possíveis registros distintos. O
+    trecho então não pode ser excluído pelos sinais de uma das partes.
+    """
+    if sum(1 for line in text.splitlines() if line.strip()) > 1:
+        return False
+    hints = extract(text)
+    return (
+        len(hints.loose | {loose_key(p) for p in hints.protocols}) <= 1
+        and len(hints.tax_ids) <= 1
+        and len(DATE_TOKEN.findall(text)) <= 1
+        and len(AMOUNT_TOKEN.findall(text)) <= 1
+    )
+
+
 def loose_key(protocol: str) -> str:
     return protocol.removeprefix("PAG-").replace("-", "")
 

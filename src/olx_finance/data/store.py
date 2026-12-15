@@ -295,7 +295,10 @@ def add_record(
             reason = "protocolo_nao_verificado"
             state = SourceState.QUARANTINED
     gapped = record.state in ("gap", "truncated")
-    bounded = record.state == "gap" and record.fragment is not None and record.exclusive
+    # Delimitado: o trecho original completo está disponível (classificação estrutural).
+    # Excluível (``bounded``): além disso, cabe num único segmento (refutação por sinais).
+    delimited = record.state == "gap" and record.fragment is not None
+    bounded = delimited and record.exclusive
     hints = fragments.extract(
         " ".join([record.fragment or "", *(str(v) for v in raw.values() if isinstance(v, str))])
         if gapped
@@ -306,7 +309,7 @@ def add_record(
     elif record.relevance:
         relevance = record.relevance
     else:
-        relevance = fragments.classify(record.reason, bounded, record.fragment, hints)
+        relevance = fragments.classify(record.reason, delimited, record.fragment, hints)
     db.execute(
         "INSERT INTO occurrences VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (

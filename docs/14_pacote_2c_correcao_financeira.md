@@ -114,6 +114,22 @@ Somente agregados sanitizados saem da conta pessoal.
 
 **Invariante:** um segmento demonstrado (registro, folha desconhecida com atributos e texto, atributos de contêiner, cada nó de texto direto) é avaliado só pela própria evidência. Registros internos ficam em ocorrências separadas. Um trecho que abrange vários registros possíveis não é excluível (`exclusive=False`).
 
-**Propriedades testadas** (`test_imp02_*`): um segmento alheio, antes ou depois e em 7 portadores (texto/tail, folha, atributo de contêiner, aninhamento, registro interno), nunca converte escalonamento em envio, tanto com lacuna relevante quanto com lacuna indeterminada. Um segmento alheio ou plano não bloqueia envio válido (controle positivo). Um fragmento recuperado com vários registros continua bloqueando. Suíte: 358 testes aprovados.
+**Propriedades testadas** (`test_imp02_*`): um segmento alheio, antes ou depois e em 7 portadores (texto/tail, folha, atributo de contêiner, aninhamento, registro interno), nunca converte escalonamento em envio, tanto com lacuna relevante quanto com lacuna indeterminada. Um segmento alheio ou plano não bloqueia envio válido (controle positivo). Um fragmento recuperado com vários registros continua bloqueando.
 
 **Limitação:** um registro que atravesse vários nós de texto é avaliado por segmento. Sua parte sem protocolo pode ser excluída só pelo próprio CNPJ divergente, enquanto a parte com o protocolo pedido continua bloqueando.
+
+## IMP-02 — rodada 4 (contraexemplo do Codex e autoauditoria)
+
+O contraexemplo do Codex (tails de irmãos `<linha/>`) já escala com a segmentação por nó de texto e virou regressão nos caminhos estrito e de recuperação. A autoauditoria encontrou duas variantes da mesma classe e as corrigiu no parser:
+
+- **Um nó de texto com mais de um registro possível** (várias linhas, CDATA fundido, comentário ou PI entre partes, folha com duas linhas, dois registros na mesma linha). Sem limite estrutural interno, o texto só é excluível se couber num único registro: no máximo uma linha não vazia e um sinal de cada tipo (`single_record_text`). Caso contrário, `exclusive=False`. A classificação como não financeiro depende só de o trecho estar delimitado, para que notas multilinha sem sinal não bloqueiem.
+- **Elemento vazio sem atributos na recuperação** virava lacuna indeterminada e bloqueava todo pedido (falsa ambiguidade). Agora é ignorado, como no caminho estrito.
+
+**Propriedades testadas:**
+- Reordenar irmãos independentes (todas as permutações, nos modos estrito e recuperado) preserva a decisão e os fatos intermediários.
+- Com uma lacuna relevante ou indeterminada, a decisão é sempre escalonamento (sem falsa unicidade).
+- Só com conteúdo alheio ou não financeiro, há sempre envio com um único candidato plausível e sem lacunas (sem falsa ambiguidade).
+
+Suíte: 390 testes aprovados.
+
+**Associação mantida por definição:** os atributos e o texto de uma mesma folha desconhecida formam um segmento. `<m p="PAG-…777">08/09/2026 640,10</m>` é tratado como um registro alheio e excluído do pedido de P1.

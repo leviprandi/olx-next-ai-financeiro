@@ -1085,3 +1085,149 @@ def test_imp02_recovered_multi_record_fragment_is_not_exclusive(dataset):  # noq
     body = f"<lote><pagamento><protocolo>{P9}</protocolo><pagamento><valor>9</valor></pagamento></lote>"
     store = rebuilt(dataset, {"comprovantes/xml/rec.xml": body})
     assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE
+
+
+# --- IMP-02 (rodada 4): contraexemplo do Codex, autoauditoria e invariância -----------------
+
+# Força o caminho de recuperação com um registro malformado alheio, delimitado e excluível.
+BROKEN = f"<pagamento><protocolo>{P9}</protocolo><valor>1</pagamento>"
+
+
+def xml_body(inner: str, recovered: bool) -> str:
+    return f"<lote>{inner}{BROKEN if recovered else ''}</lote>"
+
+
+@pytest.mark.parametrize("recovered", [False, True])
+@pytest.mark.parametrize(
+    "inner",
+    [
+        "\n  <linha/>08/09/2026 640,10\n",
+        "\n  <linha/>PAG-2026-000777 01/01/2026 100,00\n  <linha/>08/09/2026 640,10\n",
+    ],
+    ids=["controle", "contraexemplo"],
+)
+def test_imp02_codex_sibling_tails_are_independent(dataset, inner, recovered):  # noqa: F811
+    store = rebuilt(dataset, {"comprovantes/xml/c.xml": xml_body(inner, recovered)})
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE
+    with store.read() as db:
+        rows = db.execute(
+            "SELECT o.position,group_concat(h.value) FROM occurrences o LEFT JOIN fragment_hints h "
+            "ON h.occurrence_id=o.occurrence_id AND h.kind='protocol' WHERE o.reason="
+            "'texto_nao_segmentado' GROUP BY o.position ORDER BY o.position"
+        ).fetchall()
+    # Cada tail é uma ocorrência própria; o protocolo alheio fica só no seu segmento.
+    assert [value for _, value in rows].count(None) >= 1
+    assert all(value in (None, P9) for _, value in rows)
+
+
+# Variantes da autoauditoria: um mesmo nó de texto com mais de um registro possível.
+@pytest.mark.parametrize("recovered", [False, True])
+@pytest.mark.parametrize(
+    "inner",
+    [
+        "PAG-2026-000777 01/01/2026 100,00\n08/09/2026 640,10",
+        "<![CDATA[PAG-2026-000777 01/01/2026 100,00]]> 08/09/2026 640,10",
+        "PAG-2026-000777 01/01/2026 100,00<!--c-->08/09/2026 640,10",
+        "PAG-2026-000777 01/01/2026 100,00<?p x?>08/09/2026 640,10",
+        "<m>PAG-2026-000777 01/01/2026 100,00\n08/09/2026 640,10</m>",
+        "PAG-2026-000777 01/01/2026 100,00; 08/09/2026 640,10",
+    ],
+    ids=["duas_linhas", "cdata", "comentario", "pi", "folha_duas_linhas", "mesma_linha"],
+)
+def test_imp02_one_text_node_with_several_possible_records_is_not_excludable(  # noqa: F811
+    dataset,  # noqa: F811
+    inner,
+    recovered,
+):
+    store = rebuilt(dataset, {"comprovantes/xml/c.xml": xml_body(inner, recovered)})
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE
+
+
+@pytest.mark.parametrize("recovered", [False, True])
+@pytest.mark.parametrize(
+    "inner",
+    [
+        "PAG-2026-000777 01/01/2026 100,00",
+        f'<m protocolo="{P9}" cnpj="{TAX_OTHER}"/>',
+        "\n  nota interna\n  segunda linha da nota\n",
+        "<n>nota</n><n>outra</n>",
+    ],
+    ids=["texto_alheio_unico", "elemento_alheio", "nota_multilinha", "notas_irmas"],
+)
+def test_imp02_incompatible_or_plain_content_keeps_valid_send(dataset, inner, recovered):  # noqa: F811
+    store = rebuilt(dataset, {"comprovantes/xml/c.xml": xml_body(inner, recovered)})
+    result = decide(store, clue(Clue.PROTOCOL, P1))
+    assert result.row.acao == Action.SEND and result.row.Protocolo == P1
+    assert not result.audit.evidence["gaps"]
+
+
+def facts_signature(store):
+    """Fatos intermediários independentes da posição: classificação e sinais por segmento."""
+    with store.read() as db:
+        rows = db.execute(
+            "SELECT o.reason,o.relevance,o.bounded,"
+            "(SELECT group_concat(value) FROM (SELECT value FROM fragment_hints h "
+            "WHERE h.occurrence_id=o.occurrence_id ORDER BY kind,value)) "
+            "FROM occurrences o WHERE o.file_id IN "
+            "(SELECT file_id FROM sources WHERE path LIKE '%perm.xml')"
+        ).fetchall()
+    return sorted(rows, key=repr)
+
+
+GAP_UNITS = {
+    "texto_indeterminado": "<s/>08/09/2026 640,10",
+    "folha_relevante": f"<m>{P1} 640,10</m>",
+    "elemento_relevante": f'<m protocolo="{P1}" cnpj="{TAX_OTHER}"/>',
+}
+NEUTRAL_UNITS = (
+    "<s/>PAG-2026-000777 01/01/2026 100,00",
+    f'<m protocolo="{P9}" cnpj="{TAX_OTHER}"/>',
+    "<n>nota</n>",
+)
+
+
+@pytest.mark.parametrize("recovered", [False, True])
+@pytest.mark.parametrize("gap_unit", sorted(GAP_UNITS))
+def test_imp02_reordering_independent_siblings_preserves_escalation(  # noqa: F811
+    tmp_path, gap_unit, recovered
+):
+    from itertools import permutations
+
+    from tests.test_finance_data import dataset as base
+
+    units = (GAP_UNITS[gap_unit], *NEUTRAL_UNITS)
+    signatures, decisions = set(), set()
+    for index, order in enumerate(permutations(units)):
+        root = tmp_path / str(index)
+        root.mkdir()
+        store = rebuilt(
+            base.__wrapped__(root),
+            {"comprovantes/xml/perm.xml": xml_body("".join(order), recovered)},
+        )
+        decisions.add(decide(store, clue(Clue.PROTOCOL, P1)).row.acao)
+        signatures.add(repr(facts_signature(store)))
+    assert decisions == {Action.ESCALATE}  # sem falsa unicidade em nenhuma ordem
+    assert len(signatures) == 1  # fatos intermediários invariantes à ordem
+
+
+@pytest.mark.parametrize("recovered", [False, True])
+def test_imp02_reordering_neutral_siblings_preserves_identification(tmp_path, recovered):
+    from itertools import permutations
+
+    from tests.test_finance_data import dataset as base
+
+    signatures = set()
+    for index, order in enumerate(permutations(NEUTRAL_UNITS)):
+        root = tmp_path / str(index)
+        root.mkdir()
+        store = rebuilt(
+            base.__wrapped__(root),
+            {"comprovantes/xml/perm.xml": xml_body("".join(order), recovered)},
+        )
+        result = decide(store, clue(Clue.PROTOCOL, P1))
+        # Sem falsa ambiguidade: candidato único, identificado e enviado.
+        assert result.row.acao == Action.SEND and result.row.Protocolo == P1
+        assert len(result.audit.evidence["plausible"]) == 1
+        assert not result.audit.evidence["gaps"]
+        signatures.add(repr(facts_signature(store)))
+    assert len(signatures) == 1

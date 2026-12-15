@@ -9,6 +9,7 @@ from io import StringIO
 
 from lxml import etree
 
+from .fragments import single_record_text
 from .normalize import CENTURY_2000, Unreadable, name
 
 FIELDS = ("protocol", "date", "amount", "name", "tax_id", "center", "method", "destination", "copy")
@@ -478,7 +479,13 @@ def _text_segments(node, path):
     pieces = [(0, node.text), *((number, child.tail) for number, child in enumerate(node, 1))]
     for number, text in pieces:
         if (text or "").strip():
-            yield gap(f"{path}:texto:{number}", "xml", "texto_nao_segmentado", fragment=text)
+            yield gap(
+                f"{path}:texto:{number}",
+                "xml",
+                "texto_nao_segmentado",
+                fragment=text,
+                exclusive=single_record_text(text),
+            )
 
 
 def _record_segments(node, path, *, nested: bool):
@@ -517,12 +524,18 @@ def segments(node, path):
     if len(node):
         if node.attrib:
             yield gap(path, "xml", "elemento_desconhecido", fragment=_start_tag(node))
-    elif node.attrib:
+    elif node.attrib or (node.text or "").strip():
+        # Folha: atributos e texto pertencem ao mesmo elemento; o texto livre ainda pode
+        # conter mais de um registro possível, e então o trecho não é excluível.
+        text = node.text or ""
+        fragment = _start_tag(node) + text if node.attrib else text.strip()
         yield gap(
-            path, "xml", "elemento_desconhecido", fragment=_start_tag(node) + (node.text or "")
+            path,
+            "xml",
+            "elemento_desconhecido",
+            fragment=fragment,
+            exclusive=single_record_text(text),
         )
-    elif (node.text or "").strip():
-        yield gap(path, "xml", "elemento_desconhecido", fragment=node.text.strip())
     for number, child in enumerate(node, 1):
         yield from segments(child, f"{path}/{number}")
     yield from _text_segments(node, path)
@@ -565,7 +578,11 @@ def recover_xml(data: bytes) -> Iterator[Record]:
         if tag is None:
             if start is None and literal.strip() and not literal.startswith(("<!--", "<?")):
                 yield gap(
-                    f"caracteres:{offset}-{pos}", "xml", "texto_nao_segmentado", fragment=literal
+                    f"caracteres:{offset}-{pos}",
+                    "xml",
+                    "texto_nao_segmentado",
+                    fragment=literal,
+                    exclusive=single_record_text(literal),
                 )
             continue
 
@@ -576,7 +593,8 @@ def recover_xml(data: bytes) -> Iterator[Record]:
                 start = offset
                 poisoned = nested = False
                 stack = [] if empty else [key]
-            elif key in XML_RECORDS or empty or ":" in key or ATTRIBUTE.search(literal):
+            # Elemento vazio sem atributos não carrega evidência (como no caminho estrito).
+            elif key in XML_RECORDS or ":" in key or ATTRIBUTE.search(literal):
                 yield gap(
                     f"caracteres:{offset}-{pos}", "xml", "elemento_nao_segmentado", fragment=literal
                 )
