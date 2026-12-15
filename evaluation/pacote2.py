@@ -688,16 +688,18 @@ def private_run(args):
 def prepare_partition(args):
     destination = external_path(args.split)
     root = external_path(args.root)
-    store = load_readonly_snapshot(external_path(args.db))
-    requests = load_requests(root, store)
     gold = read_gold(external_path(args.gold))
-    if not gold.keys() <= requests.keys() or len(requests.keys() - gold.keys()) != 7800:
-        raise ValueError("conjuntos_divergentes")
     if destination.exists():
+        # Partição já congelada: verificação íntegra e independente do snapshot financeiro,
+        # que pode ainda não existir. A conferência dos pedidos fica no preflight.
         _, manifest = selected_ids(destination, "amostra")
         if set(manifest["development"]) | set(manifest["holdout"]) != gold.keys():
             raise ValueError("particao_nao_cobre_gabarito")
-        return {"particao": "preservada"}
+        return {"particao": "preservada", "verificacao": "independente_do_snapshot"}
+    store = load_readonly_snapshot(external_path(args.db))
+    requests = load_requests(root, store)
+    if not gold.keys() <= requests.keys() or len(requests.keys() - gold.keys()) != 7800:
+        raise ValueError("conjuntos_divergentes")
     prepared = input_groups(args, requests, gold)
     if prepared is None or not args.labels:
         return {"particao": "pendente", "insumo": "mapa_revisado_ou_rotulos_agrupados"}

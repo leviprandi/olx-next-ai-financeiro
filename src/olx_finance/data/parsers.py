@@ -81,7 +81,20 @@ def text_encoding(data: bytes) -> tuple[str, str]:
 
 
 ALIASES = {
-    "protocol": ("protocolo", "id protocolo", "nr protocolo", "numero protocolo", "protocol"),
+    "protocol": (
+        "protocolo",
+        "id protocolo",
+        "nr protocolo",
+        "numero protocolo",
+        "numero do protocolo",
+        "n protocolo",
+        "no protocolo",
+        "num protocolo",
+        "cod protocolo",
+        "codigo protocolo",
+        "protocolo pagamento",
+        "protocol",
+    ),
     "date": (
         "data",
         "data pagamento",
@@ -89,9 +102,22 @@ ALIASES = {
         "data de pagamento",
         "dt pagamento",
         "dt pgto",
+        "data pgto",
+        "dt pagto",
+        "data pagto",
+        "data do pgto",
         "date",
     ),
-    "amount": ("valor", "valor pago", "valor pagamento", "valor do pagamento", "vlr", "amount"),
+    "amount": (
+        "valor",
+        "valor pago",
+        "valor pagamento",
+        "valor do pagamento",
+        "valor pgto",
+        "vlr pago",
+        "vlr",
+        "amount",
+    ),
     "name": ("favorecido", "fornecedor", "nome", "beneficiario", "nome favorecido", "razao social"),
     "tax_id": ("cnpj", "cnpj fornecedor", "cnpj favorecido", "documento fornecedor"),
     "center": ("centro custo", "centro de custo", "cc", "cod cc"),
@@ -394,7 +420,14 @@ def xml(data: bytes) -> Iterator[Record]:
                 yield xml_record(node, path, "intact")
             return
         if not len(node) and (node.text or "").strip():
-            yield gap(path, "xml", "elemento_desconhecido", fragment=node.text)
+            yield gap(
+                path,
+                "xml",
+                "elemento_desconhecido",
+                fragment=etree.tostring(node, encoding="unicode", with_tail=False)
+                if node.attrib
+                else node.text,
+            )
         elif etree.QName(node).localname in XML_RECORDS:
             yield gap(
                 path,

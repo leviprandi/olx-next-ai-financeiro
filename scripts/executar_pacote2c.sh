@@ -83,6 +83,35 @@ PY
   return "$status"
 }
 
+# A retomada exige uma medição válida: casos presentes, versões e snapshot iguais aos atuais
+# e ausência de bloqueio sistêmico. Medição ausente, inconclusiva ou bloqueante interrompe.
+check_blockage() {
+  p2 python - "$reports/bloqueio-generalizado.json" "$db" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+from olx_finance.data.retrieval import QUERY_VERSION
+from olx_finance.data.store import INGESTION_VERSION, FinancialStore
+
+try:
+    report = json.loads(Path(sys.argv[1]).read_text())
+    store = FinancialStore(Path(sys.argv[2]))
+    snapshot = store.snapshot()
+except (OSError, ValueError):
+    raise SystemExit("Medição de bloqueio ausente ou ilegível: execute bloqueio.") from None
+if (
+    report.get("snapshot") != snapshot
+    or report.get("consulta") != QUERY_VERSION
+    or report.get("ingestao") != INGESTION_VERSION
+    or not report.get("pedidos")
+    or report.get("bloqueio_generalizado") is not False
+):
+    raise SystemExit("Medição inválida, incompatível ou com bloqueio generalizado: interrompa.")
+print("Medição válida; impedimentos efetivos abaixo do alarme operacional.")
+PY
+}
+
 preflight() {
   local -a extra=()
   local phase candidate
@@ -198,25 +227,17 @@ PY
     save reconciliacao cli reconciliar
     ;;
   bloqueio)
-    # 5 a 7. Comparação agregada antes/depois e verificação do bloqueio generalizado.
+    # 5 a 7. Antes/depois e impedimentos efetivos após o verificador. Os casos são
+    # obrigatórios e só podem ser da partição de desenvolvimento: sem eles não há medição.
+    [[ -n ${OLX_CASES:-} && -f $OLX_CASES ]] || fail "Informe OLX_CASES (casos de desenvolvimento): sem medição não há resultado."
     p2 python -m evaluation.finance_data diagnosticar --db "$db" > "$run/diagnostico-novo.json"
     if [[ -n ${OLX_OLD_DIAGNOSTIC:-} ]]; then
       save comparacao-antes-depois p2 python -m evaluation.finance_data comparar-snapshots \
         --db "$db" --before "$OLX_OLD_DIAGNOSTIC"
     fi
-    if [[ -n ${OLX_CASES:-} ]]; then
-      save bloqueio-generalizado p2 python -m evaluation.finance_data medir-lacunas \
-        --db "$db" --split "$split" --cases "$OLX_CASES"
-      p2 python - "$reports/bloqueio-generalizado.json" <<'PY'
-import json
-import sys
-
-report = json.load(open(sys.argv[1]))
-if report["bloqueio_generalizado"]:
-    raise SystemExit("Bloqueio generalizado persistente: interrompa e reporte os agregados.")
-print("Sem bloqueio generalizado; lacunas relevantes continuam contabilizadas.")
-PY
-    fi
+    save bloqueio-generalizado p2 python -m evaluation.finance_data medir-lacunas \
+      --db "$db" --split "$split" --cases "$OLX_CASES"
+    check_blockage
     ;;
   projetar)
     # 13. Projeção do processamento oficial a partir da medição dedicada, sem executar os 7.800.
@@ -240,6 +261,7 @@ print(json.dumps(projection))
 PY
     ;;
   retomar)
+    check_blockage
     [[ ! -f $config ]] || fail "Configuração congelada. Use a operação da fase correspondente."
     save preflight preflight || fail "Consulte os bloqueios no agregado preflight.json."
     save reconciliacao cli reconciliar

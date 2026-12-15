@@ -163,20 +163,16 @@ def fixed_amount(value: str) -> int:
     return int(value)
 
 
-COPY_TEXT = {
-    "1": 1,
-    "2": 2,
-    "1a via": 1,
-    "2a via": 2,
-    "primeira via": 1,
-    "segunda via": 2,
-    "via 1": 1,
-    "via 2": 2,
-}
+COPY_LABEL = re.compile(
+    r"([12])\s*[ªa]\s*via|via\s*([12])|(primeira|segunda)\s+via", re.ASCII | re.I
+)
 
 
 def copy_number(value: str) -> int:
-    """Via 1 ou 2. Numéricos Excel integralmente equivalentes e rótulos exatos; nada além."""
+    """Via 1 ou 2. Numéricos Excel integralmente equivalentes e rótulos exatos; nada além.
+
+    Sinais, pontuação e qualificadores alteram o significado e invalidam a representação.
+    """
     if isinstance(value, ExcelNumber):
         try:
             number = Decimal(value)
@@ -185,11 +181,14 @@ def copy_number(value: str) -> int:
         if number.is_finite() and number in (1, 2) and number == number.to_integral_value():
             return int(number)
         raise ValueError("via")
-    text = value.strip()
+    text = unicodedata.normalize("NFKD", value.strip()).replace("\u00aa", "a")
+    text = "".join(c for c in text if not unicodedata.combining(c))
     if text in ("1", "2"):
         return int(text)
-    if (found := COPY_TEXT.get(name(text.replace("ª", "a").replace("º", "a")))) is not None:
-        return found
+    if match := COPY_LABEL.fullmatch(text):
+        if match[3]:
+            return 1 if match[3].casefold() == "primeira" else 2
+        return int(match[1] or match[2])
     raise ValueError("via")
 
 

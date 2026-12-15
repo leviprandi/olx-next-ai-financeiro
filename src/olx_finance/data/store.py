@@ -493,16 +493,24 @@ def inventory_source(db, root, kind, path, extension, encodings):
         db.execute("RELEASE arquivo")
 
 
+RECURRING_MONTH_FIRST = 3
+
+
 def undetermined_convention(records) -> bool:
-    """Dia/mês indeterminado: o mesmo arquivo prova as duas ordens, não uma única anomalia."""
-    day_first = month_first = False
+    """Convenção dia/mês indeterminada no arquivo, por critério determinístico.
+
+    Uma anomalia isolada (menos de ``RECURRING_MONTH_FIRST`` datas que só são válidas como
+    mês/dia, sem prova de dia/mês) não altera a convenção documentada. É indeterminada se
+    o arquivo prova as duas ordens ou se a evidência de mês/dia é recorrente.
+    """
+    day_first = month_first = 0
     for record in records:
         parts = norm.separated_parts(str(record.fields.get("date") or ""))
         if parts:
             first, second = parts
-            day_first |= first > 12 >= second
-            month_first |= second > 12 >= first
-    return day_first and month_first
+            day_first += first > 12 >= second
+            month_first += second > 12 >= first
+    return bool(month_first) and (bool(day_first) or month_first >= RECURRING_MONTH_FIRST)
 
 
 def conflicts(db):

@@ -11,9 +11,12 @@ from pathlib import Path
 from evaluation.private_run import external_path
 from olx_finance.contracts.interpretation import InterpretedRequest
 from olx_finance.contracts.request import Request
-from olx_finance.contracts.retrieval import CoverageStatus
-from olx_finance.data.retrieval import SQLiteRetrieval
-from olx_finance.data.store import FinancialStore, build, check_integrity
+from olx_finance.contracts.retrieval import CoverageStatus, IssueKind
+from olx_finance.contracts.verification import IdentificationStatus
+from olx_finance.data.directory import SQLiteOrgDirectory
+from olx_finance.data.retrieval import QUERY_VERSION, SQLiteRetrieval
+from olx_finance.data.store import FinancialStore, build, check_integrity, snapshot_id
+from olx_finance.policy.verifier import DeterministicVerifier, VerificationError
 
 SYSTEMIC_SHARE = 0.5
 
@@ -118,7 +121,13 @@ def ingest(args):
 
 
 def measure(store, cases):
+    """Mede lacunas recuperadas, relevantes e impedimentos efetivos após o verificador.
+
+    Só o impedimento efetivo (busca inconclusiva por defeito ou verificação impossível)
+    compõe o alarme. Escalonamentos por autorização ou ambiguidade legítima não contam.
+    """
     retrieval = SQLiteRetrieval(store)
+    verifier = DeterministicVerifier(SQLiteOrgDirectory(store))
     metrics = Counter()
     with store.read() as db:
         all_fragments = db.execute(
@@ -128,6 +137,18 @@ def measure(store, cases):
         ).fetchone()[0]
         for request, interpretation in cases:
             found = retrieval.retrieve_in_snapshot(db, request, interpretation)
+            try:
+                outcome = verifier.verify(request, interpretation, found).status.value
+            except VerificationError:
+                outcome = "verificacao_impossivel"
+            metrics[f"identificacao_{outcome}"] += 1
+            metrics["impedimentos_efetivos"] += outcome in (
+                IdentificationStatus.INCONCLUSIVE_DEFECT.value,
+                "verificacao_impossivel",
+            )
+            metrics["lacunas_recuperadas"] += len(
+                {i.issue_id for i in found.issues if i.kind != IssueKind.MATERIAL_CONFLICT}
+            )
             scoped = next(item for item in found.coverage if item.query == "lacunas")
             metrics["pedidos"] += 1
             metrics["consultas_pendentes_ou_falhas"] += sum(
@@ -148,13 +169,22 @@ def measure(store, cases):
             )
             metrics["lacunas_excluidas_por_pedido_somadas"] += all_fragments - with_scope
             metrics["duracao_consulta_lacunas_ms"] += scoped.duration_ms
-    total = metrics["pedidos_com_consulta_de_lacunas"]
-    share = metrics["pedidos_com_lacuna_relevante"] / total if total else None
+    total = metrics["pedidos"]
+    relevant = metrics["pedidos_com_lacuna_relevante"] / total if total else None
+    share = metrics["impedimentos_efetivos"] / total if total else None
+    with store.read() as db:
+        versions = {
+            "ingestao": dict(db.execute("SELECT key,value FROM metadata")).get("ingestion"),
+            "snapshot": snapshot_id(db),
+        }
     return dict(metrics) | {
         "lacunas_no_snapshot": all_fragments,
-        "fracao_pedidos_com_lacuna_relevante": share,
-        # Limiar operacional de alarme, não critério de qualidade: acima dele o bloqueio é sistêmico.
-        "bloqueio_generalizado": share is not None and share > SYSTEMIC_SHARE,
+        "fracao_pedidos_com_lacuna_relevante": relevant,
+        "fracao_pedidos_com_impedimento_efetivo": share,
+        "consulta": QUERY_VERSION,
+        **versions,
+        # Limiar operacional de alarme, não autorização nem prova de qualidade.
+        "bloqueio_generalizado": None if share is None else share > SYSTEMIC_SHARE,
     }
 
 

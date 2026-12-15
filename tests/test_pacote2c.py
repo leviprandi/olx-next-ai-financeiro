@@ -343,7 +343,7 @@ def test_realistic_workbook_with_variable_headers(dataset):  # noqa: F811
                     "Fornecedor",
                     "Vencimento",
                     "Data de Pagamento",
-                    "Ref Pgto",
+                    "Nº Protocolo",
                     "Valor Pago",
                     "CNPJ Fornecedor",
                     "Nº Via",
@@ -379,7 +379,7 @@ def test_realistic_workbook_with_variable_headers(dataset):  # noqa: F811
     records = list(excel(data))
     by_position = {r.position: r for r in records}
     first = by_position["aba:Setembro/linha:4"]
-    assert first.fields["protocol"] == P9 and first.fields["inferred"] == "protocol"
+    assert first.fields["protocol"] == P9
     assert first.fields["copy"] == "2"
     assert first.fields["date"] == "2026-09-08"  # pagamento, nunca vencimento
     assert first.fields["issued_at"] == "2026-09-09"
@@ -400,7 +400,7 @@ def test_workbook_end_to_end_classifies_and_recovers(dataset):  # noqa: F811
             "Setembro",
             [
                 ("Pagamentos do período", None),
-                ("Fornecedor", "Data de Pagamento", "Ref Pgto", "Valor Pago", "CNPJ", "Via"),
+                ("Fornecedor", "Data de Pagamento", "Protocolo", "Valor Pago", "CNPJ", "Via"),
                 ("Aurora Píxel", date(2026, 9, 8), P9, 640.10, TAX, 2),
                 ("Total", None, None, 640.10, None, None),
             ],
@@ -637,3 +637,229 @@ def test_unknown_copy_number_blocks_unless_selected_is_second(dataset):  # noqa:
     # P1 já tem uma segunda via válida: a via desconhecida não pode superá-la.
     store = rebuilt(dataset, {})
     assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND
+
+
+# --- Regressões da auditoria (IMP-01 a IMP-07) -------------------------------------------
+
+
+def malformed(protocol, tax, amount="999,00"):
+    return (
+        f"<lote><pagamento><protocolo>{protocol}</protocolo><cnpj>{tax}</cnpj>"
+        f"<valor>{amount}</valor></pagamento></lote>"
+    )
+
+
+@pytest.mark.parametrize("tax", [TAX, TAX_OTHER])
+def test_imp01_same_protocol_fragment_is_kept_even_with_divergent_cnpj(dataset, tax):  # noqa: F811
+    store = rebuilt(dataset, {"comprovantes/xml/frag.xml": malformed(P1, tax)})
+    result = decide(store, clue(Clue.PROTOCOL, P1))
+    assert result.row.acao == Action.ESCALATE
+    assert result.audit.evidence["gaps"]
+
+
+def test_imp01_unrelated_fragment_is_still_excluded(dataset):  # noqa: F811
+    store = rebuilt(dataset, {"comprovantes/xml/frag.xml": malformed(P9, TAX_OTHER)})
+    assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.SEND
+
+
+@pytest.mark.parametrize(
+    "element",
+    [
+        f'<movimento protocolo="{P1}" cnpj="{TAX_OTHER}">999,00</movimento>',
+        f'<movimento cnpj="{TAX_OTHER}" valor="999,00"/>',
+        '<movimento data="2026-09-08" valor="999,00"/>',
+    ],
+)
+def test_imp02_unknown_element_with_attributes_stays_investigable(dataset, element):  # noqa: F811
+    store = rebuilt(dataset, {"comprovantes/xml/mov.xml": f"<lote>{element}</lote>"})
+    with store.read() as db:
+        relevance = db.execute(
+            "SELECT relevance FROM occurrences WHERE file_id IN "
+            "(SELECT file_id FROM sources WHERE path LIKE '%mov.xml')"
+        ).fetchall()
+    assert relevance and all(r[0] != "nao_financeiro" for r in relevance)
+    if P1 in element:
+        assert decide(store, clue(Clue.PROTOCOL, P1)).row.acao == Action.ESCALATE
+
+
+def sheet(header_date="Data de Pagamento", header_amount="Valor Pago", via=2, protocol=P9):
+    return workbook(
+        (
+            "A",
+            [
+                (
+                    "Protocolo",
+                    "Fornecedor",
+                    "CNPJ",
+                    header_date,
+                    header_amount,
+                    "Via",
+                    "Centro de custo",
+                ),
+                (protocol, "Aurora Píxel", TAX, date(2026, 9, 8), 640.10, via, CENTER),
+            ],
+        )
+    )
+
+
+def test_imp03_control_sheet_is_sent(dataset):  # noqa: F811
+    store = rebuilt(dataset, {"comprovantes/excel/c.xlsx": sheet()})
+    assert decide(store, clue(Clue.PROTOCOL, P9)).row.acao == Action.SEND
+
+
+@pytest.mark.parametrize(
+    ("header_date", "header_amount"),
+    [
+        ("Data de cancelamento", "Valor Pago"),
+        ("Data da nota fiscal", "Valor Pago"),
+        ("Data de Pagamento", "Saldo anterior"),
+    ],
+)
+def test_imp03_semantically_distinct_columns_are_never_assigned(
+    dataset,  # noqa: F811
+    header_date,
+    header_amount,
+):
+    data = sheet(header_date, header_amount)
+    store = rebuilt(dataset, {"comprovantes/excel/c.xlsx": data})
+    record = next(r for r in excel(data))
+    for key in ("date", "amount"):
+        if (key == "date") == header_date != "Data de Pagamento":
+            assert isinstance(record.fields[key], norm.Unreadable)
+    assert decide(store, clue(Clue.PROTOCOL, P9)).row.acao != Action.SEND
+
+
+def test_imp03_no_content_based_assignment_without_alias():
+    data = workbook(("A", [("Ref Pgto", "Data", "Valor", "CNPJ"), (P9, date(2026, 9, 8), 10, TAX)]))
+    (record,) = excel(data)
+    assert isinstance(record.fields["protocol"], norm.Unreadable)
+
+
+def test_imp03_competing_headers_compare_by_field_semantics():
+    def parse(first, second):
+        data = workbook(
+            (
+                "A",
+                [
+                    ("Protocolo", "Data", "Valor", "Valor Pago", "CNPJ"),
+                    (P9, date(2026, 9, 8), first, second, TAX),
+                ],
+            )
+        )
+        return next(iter(excel(data))).fields["amount"]
+
+    assert isinstance(parse(10, -10), norm.Unreadable)
+    assert isinstance(parse(10, 11), norm.Unreadable)
+    assert parse(10, 10.0) == "10"
+    assert isinstance(parse(10, None), norm.Unreadable)
+
+
+def month_first_file(extra, count, control=True):
+    rows = [line(f"PAG-2026-{900 + n:06d}", date=f"09/{13 + n}/2026") for n in range(count)]
+    rows.append(line(P9, date=extra))
+    if control:
+        rows.append(line("PAG-2026-000950", date="13/04/2026"))
+    return HEADER + "\n" + "\n".join(rows)
+
+
+def test_imp04_recurrent_month_first_evidence_makes_convention_indeterminate(dataset):  # noqa: F811
+    store = rebuilt(dataset, {"comprovantes/txt/mf.txt": month_first_file("03/04/2026", 13)})
+    with store.read() as db:
+        assert db.execute(
+            "SELECT payment_date FROM occurrences WHERE protocol=?", (P9,)
+        ).fetchone() == (None,)
+    assert decide(store, clue(Clue.PROTOCOL, P9)).row.acao != Action.SEND
+    # Data inequívoca (dia > 12) no mesmo arquivo continua fundamentada.
+    with store.read() as db:
+        assert db.execute(
+            "SELECT payment_date FROM occurrences WHERE protocol='PAG-2026-000950'"
+        ).fetchone() == ("2026-04-13",)
+
+
+def test_imp04_isolated_anomaly_keeps_documented_convention(dataset):  # noqa: F811
+    store = rebuilt(
+        dataset, {"comprovantes/txt/mf.txt": month_first_file("03/04/2026", 2, control=False)}
+    )
+    with store.read() as db:
+        assert db.execute(
+            "SELECT payment_date FROM occurrences WHERE protocol=?", (P9,)
+        ).fetchone() == ("2026-04-03",)
+
+
+@pytest.mark.parametrize("via", ["via -2", "-2ª via", "2ª via?", 1.5, 3, "2 via"])
+def test_imp05_non_equivalent_copy_never_becomes_second_copy(dataset, via):  # noqa: F811
+    store = rebuilt(dataset, {"comprovantes/excel/v.xlsx": sheet(via=via)})
+    assert decide(store, clue(Clue.PROTOCOL, P9)).row.acao != Action.SEND
+
+
+@pytest.mark.parametrize("via", ["2ª via", "Segunda via", 2, 2.0, "via 2"])
+def test_imp05_equivalent_copies_are_still_accepted(dataset, via):  # noqa: F811
+    store = rebuilt(dataset, {"comprovantes/excel/v.xlsx": sheet(via=via)})
+    assert decide(store, clue(Clue.PROTOCOL, P9)).row.acao == Action.SEND
+
+
+# IMP-06 é exercitado em test_pacote2b (partição congelada, snapshot novo ausente).
+
+
+def test_imp07_valid_second_copy_is_not_counted_as_effective_blockage(dataset):  # noqa: F811
+    from evaluation.finance_data import measure
+
+    first = HEADER + "\n" + line(P1, date="")
+    store = rebuilt(dataset, {"comprovantes/txt/anterior1.txt": first})
+    metrics = measure(store, [search(clue(Clue.PROTOCOL, P1))])
+    assert metrics["pedidos_com_lacuna_relevante"] == 1  # lacuna recuperada e relevante
+    assert metrics["impedimentos_efetivos"] == 0
+    assert metrics["identificacao_identificado"] == 1
+    assert metrics["bloqueio_generalizado"] is False
+
+
+def test_imp07_opaque_gap_is_an_effective_blockage(dataset):  # noqa: F811
+    from evaluation.finance_data import measure
+
+    store = rebuilt(
+        dataset,
+        {"comprovantes/xml/opaco.xml": '<lote><Registro protocolo=""><x></Registro></lote>'},
+    )
+    metrics = measure(store, [search(clue(Clue.PROTOCOL, P1)), search(clue(Clue.PROTOCOL, P2))])
+    assert metrics["impedimentos_efetivos"] == 2
+    assert metrics["bloqueio_generalizado"] is True
+    assert metrics["snapshot"] == store.snapshot() and metrics["consulta"] == "3.0"
+
+
+def test_imp07_script_rejects_missing_or_incompatible_measurement(dataset, tmp_path):  # noqa: F811
+    import json
+    import os
+    import re
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from evaluation.finance_data import measure
+
+    script = Path("scripts/executar_pacote2c.sh").read_text()
+    code = re.search(r"check_blockage\(\) \{.*?<<'PY'\n(.*?)\nPY\n", script, re.S)[1]
+    store = rebuilt(dataset, {})
+    report = tmp_path / "bloqueio.json"
+
+    def run():
+        env = os.environ | {"PYTHONPATH": "src:."}
+        return subprocess.run(
+            [sys.executable, "-c", code, str(report), str(store.path)],
+            capture_output=True,
+            env=env,
+        ).returncode
+
+    assert run() != 0  # medição ausente
+    good = measure(store, [search(clue(Clue.PROTOCOL, P1))])
+    report.write_text(json.dumps(good))
+    assert run() == 0
+    for change in (
+        {"snapshot": "snap-outro"},
+        {"consulta": "2.1"},
+        {"pedidos": 0},
+        {"bloqueio_generalizado": True},
+        {"bloqueio_generalizado": None},
+    ):
+        report.write_text(json.dumps(good | change))
+        assert run() != 0, change
+    assert "OLX_CASES" in script and "sem medição não há resultado" in script

@@ -19,11 +19,11 @@ verificador, e não um problema de decisão final.
 
 | Achado | Correção |
 | --- | --- |
-| A1 | Cada ocorrência recebe `relevance`: `financeiro`, `auxiliar`, `fragmento`, `lacuna` ou `nao_financeiro`, e `bounded`. Os parsers guardam o trecho original (limite 8.000 caracteres, acima disso o trecho é truncado). `data/fragments.py` extrai sinais (protocolo, token frouxo, CNPJ, data, valor). Sinal forte é protocolo, CNPJ ou data com valor. Só são `nao_financeiro` os trechos delimitados, sem sinal forte, de motivo estrutural (preâmbulo, linha de total, texto fora de registro, aba ou arquivo vazio). `fragment_hints` indexa os sinais. A recuperação só retira um trecho **delimitado** quando seu protocolo ou CNPJ contradiz o pedido. Trecho truncado, sem sinal comparável ou compatível permanece e bloqueia como antes. Um token nunca vira identidade, e `bounded=0` nunca é excluído. Não há marca `NULL` como correspondência positiva. |
+| A1 | Cada ocorrência recebe `relevance`: `financeiro`, `auxiliar`, `fragmento`, `lacuna` ou `nao_financeiro`, e `bounded`. Os parsers guardam o trecho original (limite 8.000 caracteres, acima disso o trecho é truncado). `data/fragments.py` extrai sinais (protocolo, token frouxo, CNPJ, data, valor). Sinal forte é protocolo, CNPJ ou data com valor. Só são `nao_financeiro` os trechos delimitados, sem sinal forte, de motivo estrutural (preâmbulo, linha de total, texto fora de registro, aba ou arquivo vazio). Elemento XML desconhecido preserva atributos e conteúdo antes da classificação, e marcação ou data/valor soltos nunca o tornam não financeiro. Coincidência de protocolo preserva o trecho mesmo com CNPJ divergente (possível conflito). `fragment_hints` indexa os sinais. A recuperação só retira um trecho **delimitado** quando seu protocolo ou CNPJ contradiz o pedido. Trecho truncado, sem sinal comparável ou compatível permanece e bloqueia como antes. Um token nunca vira identidade, e `bounded=0` nunca é excluído. Não há marca `NULL` como correspondência positiva. |
 | A2 | Com protocolo explícito, o auxiliar é confrontado com fornecedor, data e valor presentes nas ocorrências do protocolo (`data/linkage.py`, usado pela recuperação e pelo verificador). Se um atributo presente diverge, o auxiliar sai. Se é compatível ou desconhecido, permanece como lacuna interna: nunca é fundido, promovido nem gera pedido de informação (escalonamento por qualidade). |
 | A3 | `payment_date` aceita ISO com horário local válido, `/`, `.`, `-`, mês abreviado ou completo em português (correspondência exata, sem acento), ano curto só com século declarado (XML/TXT: 2000, hipótese da auditoria exploratória, transformação `data_civil_ano_curto_seculo_2000`), serial Excel por épocas 1900/1904 (serial 60, limites, fração de dia descartada sem arredondar e só com estilo de data). Fuso explícito, horário inválido, inteiro sem estilo de data e calendário inválido são rejeitados. |
-| A4 | Dia/mês continua o padrão documentado. Nenhuma data é invertida. Um arquivo que **prova as duas ordens** (algum `dd>12` e algum `mm>12`) tem a convenção indeterminada, e suas datas válidas nas duas ordens viram `invalid` (original preservado). Uma única anomalia não altera a convenção. |
-| A5/A11 | Cabeçalhos repetidos para o mesmo campo: equivalência demonstrada é aceita, conflito vira `Unreadable`. Campos críticos sem alias só são atribuídos por conteúdo estrutural exato (≥90% da coluna, coluna única, sem concorrente). Se uma coluna sem alias puder conter o campo e a atribuição não for demonstrada, o campo permanece incerto. Rótulos não financeiros (vencimento etc.) não geram incerteza nem são tomados por pagamento. Vias: numéricos Excel integralmente iguais a 1 ou 2 e rótulos exatos (`2ª via`, `segunda via`, `via 2`). Frações, vazio, fórmulas, erros e `3` continuam inválidos. Nunca se presume a primeira via. Aliases novos: `nº via`, `emitido em`, `data de emissão`. |
+| A4 | Dia/mês continua o padrão documentado e nenhuma data é invertida. A convenção do arquivo é indeterminada se ele prova as duas ordens ou se a evidência exclusiva de mês/dia é recorrente (3 ou mais datas só válidas como mês/dia). Uma anomalia isolada (1–2, sem prova de dia/mês) não altera a convenção. Indeterminada, as datas válidas nas duas ordens viram `invalid` (original preservado). O limite 3 é um critério determinístico documentado, não calibrado. |
+| A5/A11 | Colunas só são atribuídas por alias semanticamente fundamentado. O conteúdo não estabelece a finalidade. Uma coluna sem alias que poderia conter um campo crítico ausente (formato compatível em ≥25% das células) deixa o campo incerto (`Unreadable`), nunca atribuído nem presumido. Cabeçalhos concorrentes são equivalentes só se os valores convertidos pela semântica do campo coincidirem, preservando sinal e precisão (`10` ≠ `-10`). Rótulos como cancelamento, nota fiscal e saldo anterior nunca viram data ou valor de pagamento. Via: numéricos Excel iguais a 1 ou 2 e rótulos exatos (`2ª via`, `segunda via`, `via 2`). Sinais, pontuação e qualificadores invalidam (`via -2`, `2ª via?`). Aliases novos de protocolo, data, valor, via e emissão. |
 | A6 | `UndecodableBytesDefect` ocorre para qualquer byte não ASCII. O `From` único é relido só se os bytes decodificam em UTF-8 estrito. O parser RFC reavalia o texto, e exige-se zero defeitos, exatamente um endereço ASCII, um único cabeçalho. Bytes inválidos, vários endereços, cabeçalhos repetidos e endereço não ASCII continuam em conflito. Message-ID e colisões intactos. |
 | A7 | Sem refatoração de exceções. Regressão localizada: um arquivo XML em que todo registro é lacuna não gera mais a lacuna genérica `sem_registro_recuperado`. |
 | A8 | Uma via de número desconhecido só bloqueia se a via selecionada não for a 2. O defeito de uma via **anterior** só é dispensado se o campo estiver ausente ou vazio e nenhum valor presente contradiz a via selecionada. Campo inválido ou ilegível, conflito material e via sem resolução continuam bloqueando. Não há combinação de campos entre ocorrências. |
@@ -40,7 +40,7 @@ por ID e hash no preflight.
 
 ## Verificação (DEV, sintética)
 
-`uv sync --locked`, `pytest` (270 testes), `ruff check`, `ruff format --check` e
+`uv sync --locked`, `pytest` (298 testes), `ruff check`, `ruff format --check` e
 `git diff --check` passaram. Os testes novos (`tests/test_pacote2c.py`) cobrem os
 14 cenários obrigatórios. Três expectativas antigas de `test_finance_data.py`
 mudaram porque codificavam o defeito (auxiliar de outro fornecedor e trecho
@@ -52,6 +52,7 @@ snapshot. Consultas por protocolo usam índice.
 
 ## Limitações
 
+- Lacunas genuinamente indeterminadas (trecho opaco ou truncado sem sinal comparável) continuam bloqueando todo pedido que não as refute. Isso é intencional. Uma só lacuna dessa classe num snapshot real pode causar bloqueio generalizado, e o alarme de impedimento efetivo a revela. Não há recuperação adicional demonstrável, pois um trecho sem campos legíveis não pode ser interpretado sem invenção.
 - O trecho em lacuna é classificado e indexado, mas seus campos não são
   recuperados para virar fato. Só a recuperação já existente (registro XML
   íntegro isolado) produz `recuperada_validada`.
@@ -64,6 +65,18 @@ snapshot. Consultas por protocolo usam índice.
 - O limiar `SYSTEMIC_SHARE`=0,5 é só alarme operacional.
 
 ## Execução privada consolidada
+
+## Resolução dos impedimentos da auditoria (`f3d2bdc`)
+
+| Impedimento | Correção e regressão |
+| --- | --- |
+| IMP-01 | `fragments.incompatible` retorna compatível diante de coincidência de protocolo, sem avaliar CNPJ. Teste: `test_imp01_*` (mesmo protocolo com CNPJ igual ou divergente escala, e protocolo alheio continua excluído). |
+| IMP-02 | O parser XML estrito serializa elemento com atributos. `classify` nunca marca marcação como não financeira. Teste: `test_imp02_*`. |
+| IMP-03 | Inferência por conteúdo removida e equivalência por semântica do campo. Testes: `test_imp03_*` (três planilhas, valores 10/-10, controle positivo). |
+| IMP-04 | Critério recorrente de mês/dia. Testes: `test_imp04_*` (13 datas indeterminam, anomalia isolada preservada). |
+| IMP-05 | Validação estrita por expressão regular. Testes: `test_imp05_*` e `test_copy_number_*`. |
+| IMP-06 | `preparar-particao` verifica a partição existente sem abrir o snapshot. Teste: `test_preflight_prepares_and_preserves_reviewed_group_partition` (snapshot anterior intacto por hash, novo ausente, depois construído). |
+| IMP-07 | `measure` roda o verificador e separa lacuna recuperada, lacuna relevante e impedimento efetivo. O alarme usa só o impedimento efetivo. `bloqueio` exige `OLX_CASES` e a retomada exige medição com snapshot, consulta e ingestão atuais. Testes: `test_imp07_*`, incluindo a execução do trecho do roteiro. |
 
 O roteiro `scripts/executar_pacote2c.sh` reutiliza o 2B e `evaluation`. As
 estimativas de tempo abaixo são **estimativas**, não medições.

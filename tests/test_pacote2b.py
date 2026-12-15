@@ -319,5 +319,24 @@ def test_preflight_prepares_and_preserves_reviewed_group_partition(snapshot, tmp
     recorded = (args.split / "split.json").read_bytes()
     preserved = preflight(args)
     assert preserved["particao"]["estado"] == "preservar"
-    assert pacote2.prepare_partition(args) == {"particao": "preservada"}
+    assert pacote2.prepare_partition(args)["particao"] == "preservada"
     assert (args.split / "split.json").read_bytes() == recorded
+    # 2C (IMP-06): primeira execução, com partição congelada, snapshot anterior existente e
+    # novo snapshot ainda ausente. A verificação não abre o novo snapshot e nada se altera.
+    import hashlib
+
+    old_hash = hashlib.sha256(snapshot.path.read_bytes()).hexdigest()
+    new_path = tmp_path / "financeiro-p2c.db"
+    args.db = new_path
+    assert not new_path.exists()
+    verified = pacote2.prepare_partition(args)
+    assert verified == {"particao": "preservada", "verificacao": "independente_do_snapshot"}
+    assert not new_path.exists()
+    assert (args.split / "split.json").read_bytes() == recorded
+    assert hashlib.sha256(snapshot.path.read_bytes()).hexdigest() == old_hash
+    from olx_finance.data.store import FinancialStore, build
+
+    build(tmp_path / "origens", new_path)
+    assert FinancialStore(new_path).snapshot().startswith("snap-")
+    assert hashlib.sha256(snapshot.path.read_bytes()).hexdigest() == old_hash
+    assert pacote2.prepare_partition(args)["particao"] == "preservada"

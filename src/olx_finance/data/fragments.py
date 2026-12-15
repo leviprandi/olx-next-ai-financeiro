@@ -34,6 +34,9 @@ STRUCTURAL_REASONS = frozenset(
     }
 )
 
+MARKUP_REASONS = frozenset(
+    {"texto_nao_segmentado", "elemento_desconhecido", "elemento_nao_segmentado"}
+)
 NON_FINANCIAL = "nao_financeiro"
 FRAGMENT = "fragmento"
 GAP = "lacuna"
@@ -72,6 +75,12 @@ def classify(reason: str | None, bounded: bool, fragment: str | None, hints: Hin
     if hints.strong:
         return FRAGMENT
     if reason in STRUCTURAL_REASONS and bounded and fragment is not None:
+        # Marcação (atributos ou filhos) pode carregar campos financeiros: nunca é comprovada
+        # como não financeira só pela tag desconhecida ou pela ausência de protocolo.
+        if "<" in fragment and reason != "aba_vazia":
+            return GAP
+        if reason in MARKUP_REASONS and (hints.dated or hints.valued):
+            return GAP
         return NON_FINANCIAL
     return GAP
 
@@ -93,6 +102,8 @@ def incompatible(
         return False
     if protocols and (hints_protocols or hints_loose):
         keys = {loose_key(p) for p in protocols}
-        if not (hints_protocols & protocols) and not (hints_loose & keys):
-            return True
+        if hints_protocols & protocols or hints_loose & keys:
+            # Coincidência de protocolo: a divergência de CNPJ é possível conflito material.
+            return False
+        return True
     return bool(tax_ids and hints_tax and not (hints_tax & tax_ids))

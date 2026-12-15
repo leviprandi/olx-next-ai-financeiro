@@ -175,7 +175,6 @@ OTHER_LABELS = frozenset(
     }
 )
 CRITICAL = ("protocol", "date", "amount", "tax_id", "center", "copy")
-ASSIGN_SHARE = 0.9
 HOLD_SHARE = 0.25
 TOTAL = re.compile(r"(?:sub)?(?:total|totais)\b|soma\b")
 
@@ -214,47 +213,62 @@ def accepts(field: str, text: str, cell) -> bool:
     return True
 
 
-def infer_columns(columns, header, rows, numbers):
-    """Campos críticos ausentes do cabeçalho, atribuídos somente por conteúdo estrutural.
+def uncertain_fields(columns, header, rows, numbers):
+    """Campos críticos sem alias que uma coluna sem alias poderia conter.
 
-    Atribui uma coluna sem alias quando quase todo o seu conteúdo tem o formato exato do
-    campo e nenhuma outra coluna concorre. Se uma coluna sem alias puder conter um campo
-    ausente e a atribuição não for demonstrada, o campo permanece ``Unreadable``.
+    O conteúdo nunca estabelece a finalidade de uma coluna: não há atribuição por formato.
+    Se uma coluna sem alias puder conter o campo ausente, ele permanece incerto
+    (``Unreadable``), e não ausente ou presumido.
     """
     width = max([len(columns), *(len(row) for _, row in rows)], default=0)
     unmapped = [
         index
         for index in range(width)
-        if index >= len(columns) or not columns[index]
-        if not (
+        if (index >= len(columns) or not columns[index])
+        and not (
             index < len(header)
             and isinstance(header[index].value, str)
             and norm.name(header[index].value) in OTHER_LABELS
         )
     ]
     present = {column for column in columns if column}
-    assigned, uncertain = {}, set()
-    texts = {}
+    uncertain = set()
     for index in unmapped:
-        cells = [row[index] for _, row in rows if index < len(row) and row[index].value is not None]
-        texts[index] = [
-            (str(cell_value(cell, numbers, "")), cell)
-            for cell in cells
-            if str(cell_value(cell, numbers, "")).strip()
+        items = [
+            (str(cell_value(row[index], numbers, "")), row[index])
+            for _, row in rows
+            if index < len(row) and row[index].value is not None
         ]
-    for field in CRITICAL:
-        if field in present:
+        items = [(text, cell) for text, cell in items if text.strip()]
+        if not items:
             continue
-        shares = {}
-        for index, items in texts.items():
-            if items:
-                shares[index] = sum(accepts(field, text, cell) for text, cell in items) / len(items)
-        strong = [index for index, share in shares.items() if share >= ASSIGN_SHARE]
-        if len(strong) == 1 and field != "copy":
-            assigned[field] = strong[0]
-        elif strong or any(share >= HOLD_SHARE for share in shares.values()):
-            uncertain.add(field)
-    return assigned, uncertain
+        for field in CRITICAL:
+            if field not in present and (
+                sum(accepts(field, text, cell) for text, cell in items) / len(items) >= HOLD_SHARE
+            ):
+                uncertain.add(field)
+    return uncertain
+
+
+def equivalent(key: str, values) -> bool:
+    """Equivalência semântica demonstrada entre colunas concorrentes do mesmo campo."""
+    convert = {
+        "protocol": norm.protocol,
+        "tax_id": norm.tax_id,
+        "center": norm.center,
+        "amount": norm.amount,
+        "copy": norm.copy_number,
+        "date": norm.payment_date,
+        "issued_at": norm.payment_date,
+        "name": norm.name,
+    }.get(key)
+    if convert is None:
+        return False
+    try:
+        converted = {convert(str(value)) for value in values}
+    except ValueError, ArithmeticError:
+        return False
+    return len(converted) == 1
 
 
 def joined(row) -> str:
@@ -287,11 +301,8 @@ def excel(data: bytes) -> Iterator[Record]:
                     fragment=joined(row),
                 )
         for header_row, header, labels, body in blocks:
-            assigned, uncertain = infer_columns(labels, header, body, numbers)
+            uncertain = uncertain_fields(labels, header, body, numbers)
             columns = list(labels)
-            for field, index in assigned.items():
-                columns.extend([None] * (index + 1 - len(columns)))
-                columns[index] = field
             for number, row in body:
                 position = f"{prefix}/linha:{number}"
                 first = next((str(c.value) for c in row if c.value is not None), "")
@@ -320,19 +331,14 @@ def excel(data: bytes) -> Iterator[Record]:
                     if len(found) == 1:
                         values[key] = found[0]
                         continue
-                    filled = {norm.name(str(v)) for v in found if v is not None and str(v) != ""}
-                    equivalent = (
-                        len(filled) == 1
-                        and all(v is not None and str(v) != "" for v in found)
-                        and not any(isinstance(v, Unreadable) for v in found)
-                    )
-                    values[key] = (
-                        found[0]
-                        if equivalent
-                        else None
-                        if not filled and not any(isinstance(v, Unreadable) for v in found)
-                        else Unreadable("cabecalhos_concorrentes")
-                    )
+                    filled = [v for v in found if v is not None and str(v) != ""]
+                    unreadable = any(isinstance(v, Unreadable) for v in found)
+                    if not filled and not unreadable:
+                        values[key] = None
+                    elif len(filled) == len(found) and not unreadable and equivalent(key, filled):
+                        values[key] = found[0]
+                    else:
+                        values[key] = Unreadable("cabecalhos_concorrentes")
                 extras = {
                     f"coluna:{index + 1}": cell_value(cell, numbers, "")
                     for index, cell in enumerate(row)
@@ -342,6 +348,4 @@ def excel(data: bytes) -> Iterator[Record]:
                     if key not in values:
                         values[key] = Unreadable("coluna sem alias")
                 values["header_row"] = str(header_row)
-                if assigned:
-                    values["inferred"] = ",".join(sorted(assigned))
                 yield Record(position, "xlsx", values | extras)
