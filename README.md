@@ -5,6 +5,21 @@ investigar evidências adicionais. O backend resolve identidade, consulta o snap
 verifica candidatos e vias, autoriza e decide entre `enviar`, `pedir_informacao` e `escalar`.
 O lote gera predições e rascunhos de resposta. Escalonamentos encaminham casos ao Financeiro.
 
+## Resultados
+
+Os resultados abaixo foram medidos nos 200 pedidos rotulados. Esses pedidos orientaram o
+desenvolvimento, então a avaliação não é cega.
+
+- O acerto da ação passou de 38,5% para 68,5%.
+- Houve 46 envios, todos com protocolo e arquivo corretos. As autorizações foram confirmadas por
+  conferência independente, sem nenhum envio indevido.
+- A vazão foi de 27,38 pedidos/min, 3,28 vezes a da primeira avaliação integrada. O custo foi de
+  US$ 0,0230 para os 200 pedidos.
+- A suíte tem 793 testes automatizados aprovados.
+- O CSV entregue cobre 380 dos 7.800 pedidos oficiais (4,87%).
+
+Detalhes em [entrega final](docs/19_entrega_final.md).
+
 ## Reprodução
 
 Use Python 3.14.11 e o lockfile do projeto.

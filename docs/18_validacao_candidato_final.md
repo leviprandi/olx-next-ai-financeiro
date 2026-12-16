@@ -77,20 +77,14 @@ PYTHONPATH=src:. uv run --locked python -m evaluation.lote_privado validar \
 
 Com 7.800 linhas e IDs únicos validados, entregue o arquivo revisado como `predicoes.csv`.
 
-## Prazo e entrega parcial
+## Interrupção e retomada do lote
 
-A vazão sem investigação complementar foi estimada no handoff, mas não medida: cerca de 1 pedido
-por segundo com quatro workers. A interpretação leva cerca de 3,4 s e a recuperação cerca de 0,6 s.
-Nesse ritmo, os 7.800 pedidos levariam de 2 a 2,5 h. Com menos de uma hora até o prazo, o lote
-oficial não termina. A vazão real fica em `desempenho`, no relatório de cada fase.
-
-Para interromper o lote oficial no prazo, pressione Ctrl-C uma vez. O runner conclui os pedidos
-em voo e grava os checkpoints. Desde esta revisão, `execute_batch` registra a causa `interrompido`
-com estado `INCOMPLETO`. Também grava `avaliacao-oficial.json` e exporta somente
-`predicoes-oficial.PARCIAL.csv` com o manifesto lateral, sem gerar o nome do lote final. O mesmo
-comando com o mesmo `--execucao` retoma a fila sem reenviar pedidos concluídos. Entregue o arquivo
-parcial com o nome e a contagem reais. Declare que as linhas ausentes não foram processadas e não
-as preencha.
+Ctrl-C no lote oficial encerra o despacho de forma controlada. Os pedidos em andamento terminam,
+os checkpoints são gravados e o estado fica `INCOMPLETO`, com a causa `interrompido`. A execução
+grava `avaliacao-oficial.json` e exporta somente `predicoes-oficial.PARCIAL.csv`, com um manifesto
+de contagens. O nome do lote final nunca é gerado nesse caso. O mesmo comando, com o mesmo
+`--execucao`, retoma a fila sem reenviar pedidos concluídos. Pedidos não processados ficam fora
+do CSV e não recebem decisão por preenchimento.
 
 Se o processo terminar sem o Ctrl-C (terminal fechado ou `kill`), exporte o parcial sem provedor
 e sem credencial. A fase `exportar-parcial` lê os checkpoints do `--execucao` e exige a mesma

@@ -58,7 +58,7 @@ também nas worktrees desta conta. Quando executar a partir de uma worktree,
 atribua a `repo_dev` o caminho da raiz original.
 
 ```sh
-repo_dev=/Users/devprojeto/Projetos/OLX_Case_NextIA_Financeiro
+repo_dev=~/Projetos/OLX_Case_NextIA_Financeiro
 export UV_CACHE_DIR="$repo_dev/.tooling/uv-cache"
 export UV_PYTHON_INSTALL_DIR="$repo_dev/.tooling/python"
 "$repo_dev/.tooling/bin/uv" sync --locked --offline
@@ -496,8 +496,8 @@ livro para todas as chamadas desta missão. Uma tentativa de entrega
 incerta mantém a reserva e bloqueia o reenvio automático.
 
 ~~~sh
-olx_dev=/Users/devprojeto/Projetos/OLX_Case_NextIA_Financeiro
-olx_work=/Users/devprojeto/.codex/worktrees/olx-evidencias-v11/OLX_Case_NextIA_Financeiro
+olx_dev=~/Projetos/OLX_Case_NextIA_Financeiro
+olx_work=~/.codex/worktrees/olx-evidencias-v11/OLX_Case_NextIA_Financeiro
 cd "$olx_work" || exit 1
 git rev-parse HEAD
 UV_CACHE_DIR="$olx_dev/.tooling/uv-cache" \

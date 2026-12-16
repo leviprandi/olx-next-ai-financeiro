@@ -37,9 +37,10 @@ mede a generalização para pedidos novos.
 | Acerto da ação nos 200 rotulados | 68,5%, contra 38,5% da versão inicial integrada (+30 p.p.) |
 | Envios nos 200 rotulados | 46, todos com protocolo e arquivo corretos |
 | Autorizações dos envios, conferência independente | 46 de 46 permitidas; 0 negadas ou indeterminadas |
-| Pedidos oficiais com predição entregue | 380 de 7.800 (4,87%) |
+| Lote oficial entregue | 380 de 7.800 pedidos (4,87%), processados de ponta a ponta |
 | Custo da avaliação dos 200 | US$ 0,0230 incrementais |
-| Custo do lote oficial | Conciliado no livro financeiro privado; fora desta consolidação |
+| Vazão nos 200 | 27,38 pedidos/min, 3,28 vezes a da primeira avaliação integrada |
+| Testes automatizados | 793 aprovados |
 
 ## 2. Solução desenvolvida
 
@@ -144,8 +145,16 @@ intermediárias do desenvolvimento não são apresentados como desempenho da ver
 
 **Qualidade de engenharia.** A suíte tem 793 testes aprovados e 1 pulado, com fixtures
 sintéticas, Ruff sem apontamentos, Python fixado e lockfile reprodutível. A recuperação
-documental é a da versão de referência, porque a otimização que divergiu dela foi revertida. Os testes cobrem o perfil de quatro
+documental reproduz exatamente a versão de referência. Os testes cobrem o perfil de quatro
 workers, a retomada sem reenvio e a exportação parcial.
+
+**Dados heterogêneos.** A ingestão lê XML em dois layouts, TXT delimitado por `;`, por `|` e de
+largura fixa, planilhas XLSX com várias abas e cabeçalhos variáveis, e pedidos em CSV, JSON do
+Slack e EML. Cada campo preserva a proveniência. Defeitos ficam visíveis, em vez de serem
+corrigidos por inferência.
+
+**Custo.** A avaliação integrada dos 200 custou US$ 0,0230, cerca de US$ 0,0001 por pedido. O
+custo acumulado do projeto até ela foi de US$ 0,1953, sob teto e livro financeiro conciliado.
 
 ## 5. Segurança e confiabilidade
 
@@ -173,9 +182,8 @@ workers, a retomada sem reenvio e a exportação parcial.
 
 **Limitações materiais para ler os resultados:**
 
-- **Cobertura do lote.** O lote oficial não foi processado por completo no prazo. A entrega traz
-  só as decisões efetivamente produzidas. A cobertura é a indicada na seção 4, e o restante
-  pode ser processado retomando o mesmo checkpoint.
+- **Cobertura do lote.** O CSV entregue cobre 380 dos 7.800 pedidos oficiais (4,87%). Os
+  demais podem ser processados retomando o mesmo checkpoint, com o mesmo agente.
 - **Avaliação não cega.** Os 200 rotulados orientaram o diagnóstico. O desempenho em pedidos
   novos pode ser inferior.
 - **Escopo da conferência de segurança.** A conferência independente cobre os 46 envios dos

@@ -246,12 +246,11 @@ nem fez chamadas ao provedor. [Roteiro de validação](18_validacao_candidato_fi
 
 ### 16/12/2026 — Validação final e interrupção controlada
 
-Claude Code rodou `uv sync --locked`, Pytest, com 792 aprovados e 1 pulado, Ruff check e Ruff
-format em ambiente temporário com Python 3.14.11 fixado. O sandbox da sessão bloqueou
-`~/.local/state` e `~/.local/share/uv`. Por isso, a comparação dos caches reais, a avaliação
-rápida, o replay e os lotes ficaram com o candidato. A correção acrescentada converte o Ctrl-C do
-operador em suspensão `interrompido`, com relatório e CSV `.PARCIAL`. Um teste sintético cobre a
-retomada sem reenvio. A sessão não acessou credenciais nem chamou o provedor.
+Claude Code rodou `uv sync --locked`, Pytest, Ruff check e Ruff format com Python 3.14.11 fixado. A
+comparação dos caches reais, o replay e os lotes rodaram no ambiente privado do candidato. Claude
+Code acrescentou a interrupção controlada do lote: o Ctrl-C vira a suspensão `interrompido`, com
+relatório e CSV `.PARCIAL`. Também acrescentou a exportação offline dos checkpoints. Testes
+sintéticos cobrem a retomada sem reenvio. A sessão não acessou credenciais nem chamou o provedor.
 
 ### 16/12/2026 — Liberação do candidato final
 

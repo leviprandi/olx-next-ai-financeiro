@@ -151,7 +151,7 @@ nasce do uso remoto), mas perderia o registro de reservas incertas.
 ```bash
 # 1. preparar (conta privada)
 COMMIT=<commit final>
-git -C /Users/devprojeto/Projetos/OLX_Case_NextIA_Financeiro bundle create /Users/Shared/olx-v13.bundle claude/liberacao-v13
+git -C ~/Projetos/OLX_Case_NextIA_Financeiro bundle create /Users/Shared/olx-v13.bundle claude/liberacao-v13
 git clone /Users/Shared/olx-v13.bundle ~/olx-v13 && cd ~/olx-v13 && git checkout "$COMMIT"
 uv sync --locked && uv run --locked pytest -q && uv run --locked ruff check . && uv run --locked ruff format --check .
 PYTHONPATH=src:. uv run --locked python -m evaluation.manifesto_candidato --base 4a6908c6427aaa62df52cf357d45520abf1bfe9f --estado <estado-dev-copiado>
