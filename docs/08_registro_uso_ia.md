@@ -252,3 +252,16 @@ format em ambiente temporário com Python 3.14.11 fixado. O sandbox da sessão b
 rápida, o replay e os lotes ficaram com o candidato. A correção acrescentada converte o Ctrl-C do
 operador em suspensão `interrompido`, com relatório e CSV `.PARCIAL`. Um teste sintético cobre a
 retomada sem reenvio. A sessão não acessou credenciais nem chamou o provedor.
+
+### 16/12/2026 — Liberação do candidato final
+
+A comparação dos caches de recuperação mostrou que a otimização do índice documental não
+reproduzia a versão de referência. A tokenização por espaço simples não separava quebras de
+linha. Claude Code reverteu só esse arquivo. Claude Code também escreveu o roteiro de
+conferência independente das autorizações (`scripts/conferir_autorizacoes.py`). O roteiro
+reaplica as regras de folha e de área dona sem a política do agente e classifica as abas pelo
+leitor cadastral da ingestão. O candidato rodou a avaliação integrada e a conferência no
+ambiente privado. Os agregados estão na [entrega final](19_entrega_final.md). A sessão de IA
+não acessou credenciais, dados privados nem o provedor. A auditoria do repositório não achou
+segredos, bases, rótulos, logs nem dados pessoais versionados. O handoff interno, que tinha
+caminhos locais, saiu da árvore versionada.

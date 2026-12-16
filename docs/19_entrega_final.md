@@ -15,11 +15,15 @@ etapa de investigação complementar por LLM consumia a maior parte do tempo de 
 sem mudar nenhuma decisão. A etapa foi desligada no perfil de produção do lote, com ganho de
 vazão sem perda de controle.
 
+Nos 200 rotulados, 46 pedidos (23%) foram resolvidos de ponta a ponta sem intervenção humana.
+Nenhum desses envios teve protocolo, arquivo ou autorização incorretos. Os demais pedidos
+recebem um pedido de informação dirigido ou chegam ao Financeiro já escalados com justificativa.
+
 | Indicador da versão final | Resultado |
 | --- | --- |
 | Acerto da ação nos 200 rotulados | 68,5%, contra 38,6% da versão anterior |
 | Envios nos 200 rotulados | 46, todos com protocolo e arquivo corretos |
-| Conferência independente das autorizações | PENDENTE |
+| Autorizações dos envios, conferência independente | 46 de 46 permitidas; 0 negadas ou indeterminadas |
 | Pedidos oficiais processados | PENDENTE de 7.800 |
 | Custo conciliado | PENDENTE |
 
@@ -91,7 +95,8 @@ desempenho do sistema nesses casos, mas não é uma estimativa cega de generaliz
 | Envios com protocolo ou arquivo divergente do gabarito | 0 |
 | Falhas técnicas | 1, registrada como falha e sem decisão fabricada |
 | Retenções e reservas financeiras em aberto | 0 e 0 |
-| Conferência independente das autorizações | PENDENTE |
+| Autorizações, conferência independente | 46 permitidas pela regra da área dona; 0 negadas, indeterminadas ou não verificadas |
+| Centro de custo dos envios | 46 explícitos na via original; nenhum por centro padrão do fornecedor |
 | Matriz de confusão (enviar, pedir informação, escalar) | PENDENTE |
 | Vazão, p50 e p95 por pedido | PENDENTE |
 | Custo conciliado | PENDENTE |
@@ -130,9 +135,12 @@ workers, a retomada sem reenvio e a exportação parcial.
   processados ficam sem decisão, nunca são preenchidos.
 - **Privacidade.** Base, rótulos, logs e credenciais ficam fora do repositório. Só agregados
   revisados são compartilhados.
-- **Conferência de autorização.** A conferência independente dos envios contra a planilha de
-  centros de custo, feita por parecer humano, está PENDENTE para a versão final. Até lá, a
-  correção das autorizações enviadas depende das regras automatizadas e dos testes.
+- **Conferência independente de autorização.** Os 46 envios dos rotulados foram reconferidos
+  por um roteiro separado do agente. Ele relê o cadastro de centros e solicitantes e reaplica as
+  regras de folha e de área dona. Resultado: 46 de 46 permitidos, todos pela regra da área dona,
+  com centro explícito na via original e protocolo e arquivo iguais ao gabarito. A conferência
+  usa o centro e o remetente registrados na auditoria do agente. Ela confirma a aplicação das
+  regras, mas não a extração do centro a partir do documento.
 
 ## 6. Limitações e evolução para produção
 
@@ -143,16 +151,17 @@ workers, a retomada sem reenvio e a exportação parcial.
   pode ser processado retomando o mesmo checkpoint.
 - **Avaliação não cega.** Os 200 rotulados orientaram o diagnóstico. O desempenho em pedidos
   novos pode ser inferior.
-- **Conferência de segurança.** O parecer independente sobre as autorizações dos envios está
-  conforme a seção 5.
+- **Escopo da conferência de segurança.** A conferência independente cobre os 46 envios dos
+  rotulados. No lote oficial, os envios são protegidos pelas mesmas regras automatizadas e não
+  passaram por conferência independente.
 
 **Evolução para produção:**
 
 1. Recuperar a vazão com uma otimização da recuperação documental que reproduza exatamente a
    versão de referência, validada por comparação automática antes da liberação.
 2. Reservar um conjunto rotulado não usado no desenvolvimento para medir a generalização.
-3. Incorporar a conferência independente de autorizações como etapa obrigatória e amostral do
-   lote.
+3. Incorporar ao lote a conferência independente de autorizações já usada nos rotulados, como
+   etapa obrigatória. Acrescentar uma checagem amostral do centro contra o documento original.
 4. Monitorar, em produção, a taxa de escalonamento e de pedidos de informação, que concentram
    o custo operacional remanescente.
 5. Reavaliar a investigação complementar por LLM só onde as métricas mostrarem mudança de
