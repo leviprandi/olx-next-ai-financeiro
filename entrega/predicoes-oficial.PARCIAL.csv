@@ -1,0 +1,912 @@
+Id_pedido,acao,Protocolo,Arquivo,Justificativa,resposta_rascunho
+PED-0001,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0002,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0004,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar o valor exato do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0005,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0006,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0007,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0008,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0009,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0010,enviar,PAG-2026-000194,pagamentos_001.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Costa & Ribeiro Comércio ME, realizado em 01/01/2026, no valor de R$ 1.170,99.
+Qualquer dúvida, é só avisar."
+PED-0011,enviar,PAG-2026-061632,Pagamentos_mai_11.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Cais Representações Ltda, realizado em 07/05/2026, no valor de R$ 2.225,38.
+Qualquer dúvida, é só avisar."
+PED-0012,escalar,,,FALHA_TECNICA,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0013,enviar,PAG-2026-122878,export_banco_084.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Tupã Telecom ME, realizado em 09/09/2026, no valor de R$ 6.878,11.
+Qualquer dúvida, é só avisar."
+PED-0014,escalar,PAG-2026-134582,Pagamentos_set_23.xlsx,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0015,escalar,PAG-2026-053696,CNAB_2104.txt,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0016,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0017,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0018,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0019,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0020,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0021,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0022,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0023,enviar,PAG-2026-103401,Controle de pagamentos v18.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Bastos & Costa Materiais EPP, realizado em 31/07/2026, no valor de R$ 1.214,40.
+Qualquer dúvida, é só avisar."
+PED-0024,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0025,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0026,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0027,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0028,enviar,PAG-2026-000660,Pagamentos_jan_01.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Âmbar Serviços EPP, realizado em 01/01/2026, no valor de R$ 4.541,29.
+Qualquer dúvida, é só avisar."
+PED-0029,enviar,PAG-2026-036046,saida_banco_13.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Serra Sistemas S.A., realizado em 16/03/2026, no valor de R$ 13.926,44.
+Qualquer dúvida, é só avisar."
+PED-0030,enviar,PAG-2026-143940,saida_banco_49.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Araucária Comércio ME, realizado em 23/10/2026, no valor de R$ 3.644,26.
+Qualquer dúvida, é só avisar."
+PED-0031,enviar,PAG-2026-123347,Pagamentos 09-2026 (cópia).xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Pinheiro & Silva Comércio S.A., realizado em 10/09/2026, no valor de R$ 644,62.
+Qualquer dúvida, é só avisar."
+PED-0032,enviar,PAG-2026-037766,export_banco_026.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Fontes & Moura Soluções Ltda, realizado em 19/03/2026, no valor de R$ 648,83.
+Qualquer dúvida, é só avisar."
+PED-0033,enviar,PAG-2026-100664,CNAB_2007.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Cais Construções Ltda, realizado em 26/07/2026, no valor de R$ 1.607,17.
+Qualquer dúvida, é só avisar."
+PED-0034,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0035,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0036,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0037,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0038,enviar,PAG-2026-136916,saida_banco_47.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Pampa Soluções ME, realizado em 08/10/2026, no valor de R$ 1.048,53.
+Qualquer dúvida, é só avisar."
+PED-0039,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0040,enviar,PAG-2026-039006,pagamentos_mar_27.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Cais Serviços ME, realizado em 23/03/2026, no valor de R$ 1.502,19.
+Qualquer dúvida, é só avisar."
+PED-0041,escalar,PAG-2026-023217,pagamentos_008.txt,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0042,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0043,enviar,PAG-2026-013150,Controle de pagamentos v3.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Costa & Carvalho Produções S.A., realizado em 28/01/2026, no valor de R$ 9.020,08.
+Qualquer dúvida, é só avisar."
+PED-0044,enviar,PAG-2026-004320,Pagamentos_jan_01.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Ipê Gráfica Ltda, realizado em 09/01/2026, no valor de R$ 30.164,13.
+Qualquer dúvida, é só avisar."
+PED-0046,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0047,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0048,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0049,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0050,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0051,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar o valor exato do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0052,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0053,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0054,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0055,enviar,PAG-2026-045069,relatorio_tesouraria_8.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Alvorada Engenharia Ltda, realizado em 03/04/2026, no valor de R$ 488,42.
+Qualquer dúvida, é só avisar."
+PED-0056,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0057,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0058,enviar,PAG-2026-130947,Pagamentos_set_23.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Jacarandá Comércio Ltda, realizado em 26/09/2026, no valor de R$ 3.651,19.
+Qualquer dúvida, é só avisar."
+PED-0059,enviar,PAG-2026-102755,Controle de pagamentos v18.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Bandeirante Consultoria Ltda, realizado em 30/07/2026, no valor de R$ 2.173,81.
+Qualquer dúvida, é só avisar."
+PED-0060,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0061,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0062,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0063,enviar,PAG-2026-120879,Pagamentos 09-2026 (cópia).xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Ponte Comunicação Ltda, realizado em 05/09/2026, no valor de R$ 7.278,32.
+Qualquer dúvida, é só avisar."
+PED-0064,enviar,PAG-2026-138799,saida_banco_47.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Fontes & Lacerda Soluções Ltda, realizado em 13/10/2026, no valor de R$ 5.396,82.
+Qualquer dúvida, é só avisar."
+PED-0065,enviar,PAG-2026-094875,pagamentos_032.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Lótus Engenharia Ltda, realizado em 14/07/2026, no valor de R$ 2.515,61.
+Qualquer dúvida, é só avisar."
+PED-0066,enviar,PAG-2026-121096,pagamentos_set_82.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Costa & Tavares Manutenção S.A., realizado em 07/09/2026, no valor de R$ 6.080,61.
+Qualquer dúvida, é só avisar."
+PED-0067,escalar,PAG-2026-107026,pagamentos_037.txt,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0068,enviar,PAG-2026-072050,saida_banco_25.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Ipê Consultoria Ltda, realizado em 28/05/2026, no valor de R$ 7.812,54.
+Qualquer dúvida, é só avisar."
+PED-0069,escalar,PAG-2026-031882,extrato_202603_11.txt,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0070,enviar,PAG-2026-012357,tesouraria_2601_3001.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Bastos & Fontes Telecom Ltda, realizado em 27/01/2026, no valor de R$ 1.928,54.
+Qualquer dúvida, é só avisar."
+PED-0071,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0072,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0073,enviar,PAG-2026-068297,pagamentos_023.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Souza & Lacerda Tecnologia S.A., realizado em 20/05/2026, no valor de R$ 1.092,64.
+Qualquer dúvida, é só avisar."
+PED-0074,enviar,PAG-2026-130121,export_banco_088.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Rota Assessoria Ltda, realizado em 24/09/2026, no valor de R$ 911,19.
+Qualquer dúvida, é só avisar."
+PED-0075,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0076,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0077,enviar,PAG-2026-038999,conciliacao_07.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Cais Comunicação EPP, realizado em 23/03/2026, no valor de R$ 1.613,46.
+Qualquer dúvida, é só avisar."
+PED-0078,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0079,enviar,PAG-2026-026115,pagamentos_009.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Cobalto Consultoria S.A., realizado em 24/02/2026, no valor de R$ 17.057,50.
+Qualquer dúvida, é só avisar."
+PED-0080,escalar,,,FALHA_TECNICA,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0081,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0082,escalar,PAG-2026-138900,Pagamentos_out_24.xlsx,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0083,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0084,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0085,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0086,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0087,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0088,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0089,escalar,PAG-2026-081494,Pagamentos 06-2026 (cópia).xlsx,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0090,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0091,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0092,escalar,PAG-2026-115530,tesouraria_1908_2608.txt,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0093,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0094,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0095,enviar,PAG-2026-072221,Pagamentos_mai_13.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Pampa Sistemas EPP, realizado em 28/05/2026, no valor de R$ 2.223,74.
+Qualquer dúvida, é só avisar."
+PED-0096,enviar,PAG-2026-059890,lote_202605_41.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Maré Materiais Ltda, realizado em 04/05/2026, no valor de R$ 28.747,77.
+Qualquer dúvida, é só avisar."
+PED-0097,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0098,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0099,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0100,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0101,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0102,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0103,enviar,PAG-2026-059749,lote_202605_41.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Eixo Transportes EPP, realizado em 04/05/2026, no valor de R$ 8.729,55.
+Qualquer dúvida, é só avisar."
+PED-0104,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0105,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0106,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0107,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0108,enviar,PAG-2026-023887,Pagamentos 02-2026 (cópia).xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Tupã Sistemas ME, realizado em 18/02/2026, no valor de R$ 23.245,31.
+Qualquer dúvida, é só avisar."
+PED-0109,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0110,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0111,enviar,PAG-2026-052493,saida_banco_18.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Âmbar Gráfica ME, realizado em 17/04/2026, no valor de R$ 3.231,91.
+Qualquer dúvida, é só avisar."
+PED-0112,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0113,enviar,PAG-2026-022921,Controle de pagamentos v4.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Mosaico Materiais Ltda, realizado em 17/02/2026, no valor de R$ 3.828,27.
+Qualquer dúvida, é só avisar."
+PED-0114,enviar,PAG-2026-107172,pagamentos_037.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Ponte Representações ME, realizado em 07/08/2026, no valor de R$ 3.744,05.
+Qualquer dúvida, é só avisar."
+PED-0115,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0116,escalar,PAG-2026-052720,pagamentos_abr_36.xml,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0117,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0118,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0119,escalar,PAG-2026-101825,Controle de pagamentos v18.xlsx,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0120,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0121,enviar,PAG-2026-007627,tesouraria_1301_2001.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Compasso Comunicação Ltda, realizado em 16/01/2026, no valor de R$ 24.587,81.
+Qualquer dúvida, é só avisar."
+PED-0122,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0123,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0124,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0125,enviar,PAG-2026-026456,Pagamentos 02-2026 (cópia).xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Rota Soluções S.A., realizado em 24/02/2026, no valor de R$ 8.396,59.
+Qualquer dúvida, é só avisar."
+PED-0126,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0127,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0128,enviar,PAG-2026-109062,Controle de pagamentos v19.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Fontes & Cavalcanti Transportes ME, realizado em 12/08/2026, no valor de R$ 4.024,97.
+Qualquer dúvida, é só avisar."
+PED-0129,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0130,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0131,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar o valor exato do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0132,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0133,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0134,enviar,PAG-2026-050761,Pagamentos 04-2026 (cópia).xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Ipê Representações ME, realizado em 15/04/2026, no valor de R$ 10.368,68.
+Qualquer dúvida, é só avisar."
+PED-0135,escalar,PAG-2026-133223,Pagamentos_set_23.xlsx,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0136,enviar,PAG-2026-005548,saida_banco_2.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Bússola Serviços Ltda, realizado em 13/01/2026, no valor de R$ 307,41.
+Qualquer dúvida, é só avisar."
+PED-0137,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0138,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0139,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0140,escalar,,,FALHA_TECNICA,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0141,enviar,PAG-2026-072457,pagamentos_mai_50.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Âmbar Materiais EPP, realizado em 28/05/2026, no valor de R$ 3.862,21.
+Qualquer dúvida, é só avisar."
+PED-0142,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0143,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0144,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0145,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0146,escalar,PAG-2026-076857,lote_202606_52.xml,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0147,enviar,PAG-2026-017484,remessa_0302_0602.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Pampa Produções S.A., realizado em 05/02/2026, no valor de R$ 12.225,07.
+Qualquer dúvida, é só avisar."
+PED-0148,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0149,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0150,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0151,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0152,enviar,PAG-2026-014154,pagamentos_jan_10.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Savana Materiais Ltda, realizado em 29/01/2026, no valor de R$ 1.777,27.
+Qualquer dúvida, é só avisar."
+PED-0153,enviar,PAG-2026-076822,Pagamentos_mai_13.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Bastos & Cavalcanti Tecnologia S.A., realizado em 08/06/2026, no valor de R$ 3.693,71.
+Qualquer dúvida, é só avisar."
+PED-0154,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0155,enviar,PAG-2026-069234,relatorio_tesouraria_12.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Compasso Comunicação Ltda, realizado em 22/05/2026, no valor de R$ 4.090,96.
+Qualquer dúvida, é só avisar."
+PED-0156,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0157,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0158,escalar,PAG-2026-045654,export_banco_031.xml,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0159,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0160,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0161,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0162,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0163,escalar,PAG-2026-098973,relatorio_tesouraria_17.xlsx,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0164,enviar,PAG-2026-094015,Controle de pagamentos v16.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Barbosa & Nogueira Engenharia Ltda, realizado em 13/07/2026, no valor de R$ 806,57.
+Qualquer dúvida, é só avisar."
+PED-0165,escalar,PAG-2026-102565,Controle de pagamentos v18.xlsx,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0166,enviar,PAG-2026-109341,Controle de pagamentos v19.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Safira Manutenção S.A., realizado em 12/08/2026, no valor de R$ 2.339,65.
+Qualquer dúvida, é só avisar."
+PED-0167,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0168,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0169,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0170,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0171,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0172,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0173,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0174,enviar,PAG-2026-052963,pagamentos_abr_36.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Nogueira & Macedo Telecom Ltda, realizado em 20/04/2026, no valor de R$ 1.735,29.
+Qualquer dúvida, é só avisar."
+PED-0175,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0176,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0177,enviar,PAG-2026-110167,saida_banco_38.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Avenida Gráfica S.A., realizado em 14/08/2026, no valor de R$ 16.195,78.
+Qualquer dúvida, é só avisar."
+PED-0178,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0179,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0180,enviar,PAG-2026-010609,export_banco_008.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Orbital Serviços EPP, realizado em 22/01/2026, no valor de R$ 20.159,06.
+Qualquer dúvida, é só avisar."
+PED-0181,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0182,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0183,enviar,PAG-2026-141242,remessa_1610_2010.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Maré Construções Ltda, realizado em 18/10/2026, no valor de R$ 1.010,48.
+Qualquer dúvida, é só avisar."
+PED-0184,enviar,PAG-2026-038532,export_banco_026.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Nogueira & Araújo Comércio S.A., realizado em 20/03/2026, no valor de R$ 576,55.
+Qualquer dúvida, é só avisar."
+PED-0185,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0186,enviar,PAG-2026-084023,saida_banco_29.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Macedo & Lacerda Sistemas Ltda, realizado em 22/06/2026, no valor de R$ 897,51.
+Qualquer dúvida, é só avisar."
+PED-0187,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar o valor exato do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0188,enviar,PAG-2026-081200,remessa_1206_1606.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Imbuia Construções Ltda, realizado em 16/06/2026, no valor de R$ 34.146,37.
+Qualquer dúvida, é só avisar."
+PED-0189,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0190,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0191,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0192,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0193,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0194,enviar,PAG-2026-137458,Pagamentos_out_24.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Ipê Logística S.A., realizado em 09/10/2026, no valor de R$ 1.137,76.
+Qualquer dúvida, é só avisar."
+PED-0195,escalar,PAG-2026-137483,retorno_0093.xml,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0196,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0197,enviar,PAG-2026-142149,remessa_1610_2010.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Esquadro Assessoria ME, realizado em 20/10/2026, no valor de R$ 3.646,28.
+Qualquer dúvida, é só avisar."
+PED-0198,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0199,enviar,PAG-2026-077035,lote_202606_53.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Lacerda & Pinheiro Manutenção EPP, realizado em 08/06/2026, no valor de R$ 861,95.
+Qualquer dúvida, é só avisar."
+PED-0200,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0201,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0202,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0203,enviar,PAG-2026-003893,saida_banco_2.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Ribeiro & Lacerda Logística Ltda, realizado em 08/01/2026, no valor de R$ 4.460,87.
+Qualquer dúvida, é só avisar."
+PED-0204,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0205,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0206,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0207,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0208,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0209,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0210,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0211,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0212,enviar,PAG-2026-110364,pagamentos_ago_75.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Granito Construções S.A., realizado em 14/08/2026, no valor de R$ 10.063,59.
+Qualquer dúvida, é só avisar."
+PED-0213,enviar,PAG-2026-069401,relatorio_tesouraria_12.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Mirante Soluções EPP, realizado em 22/05/2026, no valor de R$ 2.432,50.
+Qualquer dúvida, é só avisar."
+PED-0214,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0215,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar o valor exato do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0216,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0217,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0218,enviar,PAG-2026-021827,pagamentos_008.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Bandeirante Produções S.A., realizado em 14/02/2026, no valor de R$ 34.643,05.
+Qualquer dúvida, é só avisar."
+PED-0219,enviar,PAG-2026-076646,extrato_202606_26.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Tupã Construções ME, realizado em 05/06/2026, no valor de R$ 9.019,13.
+Qualquer dúvida, é só avisar."
+PED-0220,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0221,enviar,PAG-2026-034073,extrato_202603_12.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Vanguarda Treinamentos Ltda, realizado em 11/03/2026, no valor de R$ 13.779,43.
+Qualquer dúvida, é só avisar."
+PED-0222,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0223,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0224,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0225,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0226,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0227,enviar,PAG-2026-069272,remessa_2005_2205.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Eixo Telecom ME, realizado em 22/05/2026, no valor de R$ 5.342,19.
+Qualquer dúvida, é só avisar."
+PED-0228,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0229,enviar,PAG-2026-118131,remessa_2708_0109.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Silva & Tavares Construções Ltda, realizado em 31/08/2026, no valor de R$ 2.606,79.
+Qualquer dúvida, é só avisar."
+PED-0230,enviar,PAG-2026-101997,pagamentos_jul_69.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Vanguarda Comunicação EPP, realizado em 28/07/2026, no valor de R$ 12.160,37.
+Qualquer dúvida, é só avisar."
+PED-0231,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0232,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0233,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0234,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0235,enviar,PAG-2026-123150,Pagamentos 09-2026 (cópia).xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Esquadro Manutenção ME, realizado em 10/09/2026, no valor de R$ 1.702,44.
+Qualquer dúvida, é só avisar."
+PED-0236,enviar,PAG-2026-054357,CNAB_2104.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Pampa Telecom Ltda, realizado em 22/04/2026, no valor de R$ 953,78.
+Qualquer dúvida, é só avisar."
+PED-0237,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0238,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0239,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0240,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0241,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0242,enviar,PAG-2026-106743,pagamentos_036.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Alvorada Representações EPP, realizado em 07/08/2026, no valor de R$ 8.287,51.
+Qualquer dúvida, é só avisar."
+PED-0243,escalar,PAG-2026-141169,Pagamentos_out_24.xlsx,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0244,escalar,PAG-2026-049191,Pagamentos 04-2026 (cópia).xlsx,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0245,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0246,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0247,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0248,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0249,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0250,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0251,enviar,PAG-2026-021519,remessa_1202_1602.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Nogueira & Pinheiro Manutenção Ltda, realizado em 13/02/2026, no valor de R$ 16.855,60.
+Qualquer dúvida, é só avisar."
+PED-0252,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0253,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0254,enviar,PAG-2026-022216,remessa_1202_1602.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Litoral Suprimentos S.A., realizado em 16/02/2026, no valor de R$ 11.721,82.
+Qualquer dúvida, é só avisar."
+PED-0255,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0256,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0257,enviar,PAG-2026-024098,Pagamentos 02-2026 (cópia).xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Cometa Treinamentos Ltda, realizado em 19/02/2026, no valor de R$ 4.015,77.
+Qualquer dúvida, é só avisar."
+PED-0258,enviar,PAG-2026-088829,remessa_0107_0307.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Pinheiro & Moura Suprimentos S.A., realizado em 01/07/2026, no valor de R$ 673,93.
+Qualquer dúvida, é só avisar."
+PED-0259,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0260,escalar,PAG-2026-054850,retorno_0038.xml,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0261,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0262,enviar,PAG-2026-043300,lote_202603_30.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Ipê Manutenção EPP, realizado em 31/03/2026, no valor de R$ 5.323,70.
+Qualquer dúvida, é só avisar."
+PED-0263,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0264,enviar,PAG-2026-021756,Controle de pagamentos v4.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Tavares & Nogueira Telecom EPP, realizado em 13/02/2026, no valor de R$ 17.466,48.
+Qualquer dúvida, é só avisar."
+PED-0265,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0266,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0267,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0268,enviar,PAG-2026-084336,lote_202606_58.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Tupã Telecom S.A., realizado em 22/06/2026, no valor de R$ 4.221,09.
+Qualquer dúvida, é só avisar."
+PED-0269,enviar,PAG-2026-036177,saida_banco_13.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Araucária Gráfica Ltda, realizado em 17/03/2026, no valor de R$ 32.326,42.
+Qualquer dúvida, é só avisar."
+PED-0270,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0271,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0272,enviar,PAG-2026-109715,pagamentos_ago_75.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Fontes & Souza Materiais Ltda, realizado em 13/08/2026, no valor de R$ 9.402,46.
+Qualquer dúvida, é só avisar."
+PED-0273,escalar,PAG-2026-004578,pagamentos_jan_4.xml,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0274,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0275,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0276,enviar,PAG-2026-100411,lote_202607_68.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Pinheiro & Silva Assessoria Ltda, realizado em 24/07/2026, no valor de R$ 1.619,35.
+Qualquer dúvida, é só avisar."
+PED-0277,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0278,enviar,PAG-2026-036025,saida_banco_13.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Safira Engenharia ME, realizado em 16/03/2026, no valor de R$ 2.417,33.
+Qualquer dúvida, é só avisar."
+PED-0280,enviar,PAG-2026-008220,tesouraria_1301_2001.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Araucária Serviços EPP, realizado em 19/01/2026, no valor de R$ 46.495,89.
+Qualquer dúvida, é só avisar."
+PED-0281,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0282,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0283,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0284,enviar,PAG-2026-045436,export_banco_031.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Mirante Tecnologia Ltda, realizado em 03/04/2026, no valor de R$ 109,73.
+Qualquer dúvida, é só avisar."
+PED-0285,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0286,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0287,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0288,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0289,enviar,PAG-2026-100984,Controle de pagamentos v18.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Litoral Consultoria S.A., realizado em 27/07/2026, no valor de R$ 5.589,31.
+Qualquer dúvida, é só avisar."
+PED-0290,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0291,enviar,PAG-2026-051095,Pagamentos 04-2026 (cópia).xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Topázio Sistemas Ltda, realizado em 15/04/2026, no valor de R$ 1.984,24.
+Qualquer dúvida, é só avisar."
+PED-0292,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0293,enviar,PAG-2026-033979,Pagamentos 03-2026 (cópia).xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Safira Soluções EPP, realizado em 11/03/2026, no valor de R$ 12.013,83.
+Qualquer dúvida, é só avisar."
+PED-0294,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0295,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0296,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0297,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0298,enviar,PAG-2026-007610,conciliacao_02.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Cobalto Serviços Ltda, realizado em 16/01/2026, no valor de R$ 341,82.
+Qualquer dúvida, é só avisar."
+PED-0299,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0300,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0301,enviar,PAG-2026-038388,saida_banco_13.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Estrela Engenharia S.A., realizado em 20/03/2026, no valor de R$ 2.170,94.
+Qualquer dúvida, é só avisar."
+PED-0302,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0303,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0304,enviar,PAG-2026-071288,pagamentos_mai_49.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Central Produções ME, realizado em 27/05/2026, no valor de R$ 7.528,31.
+Qualquer dúvida, é só avisar."
+PED-0305,enviar,PAG-2026-087170,retorno_0059.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Atlântico Materiais ME, realizado em 29/06/2026, no valor de R$ 865,60.
+Qualquer dúvida, é só avisar."
+PED-0306,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0307,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0308,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0309,enviar,PAG-2026-050763,lote_202604_35.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Ipê Telecom Ltda, realizado em 15/04/2026, no valor de R$ 3.504,69.
+Qualquer dúvida, é só avisar."
+PED-0310,escalar,PAG-2026-005592,Pagamentos_jan_01.xlsx,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0311,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0312,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0313,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar o valor exato do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0314,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0315,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0316,enviar,PAG-2026-050574,saida_banco_18.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Bastos & Fontes Gráfica Ltda, realizado em 15/04/2026, no valor de R$ 2.365,41.
+Qualquer dúvida, é só avisar."
+PED-0317,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0318,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0319,enviar,PAG-2026-080699,Pagamentos 06-2026 (cópia).xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Planalto Treinamentos ME, realizado em 15/06/2026, no valor de R$ 4.181,66.
+Qualquer dúvida, é só avisar."
+PED-0320,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0321,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0322,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0323,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0324,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0325,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0326,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0327,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0328,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0329,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0330,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0331,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0332,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0333,escalar,PAG-2026-130207,conciliacao_22.xlsx,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0334,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0335,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0336,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0337,enviar,PAG-2026-128829,pagamentos_044.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Safira Comércio ME, realizado em 22/09/2026, no valor de R$ 443,46.
+Qualquer dúvida, é só avisar."
+PED-0338,enviar,PAG-2026-008839,export_banco_007.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Tupã Transportes Ltda, realizado em 19/01/2026, no valor de R$ 4.308,07.
+Qualquer dúvida, é só avisar."
+PED-0339,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0340,enviar,PAG-2026-063208,Pagamentos_mai_11.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Estrela Transportes Ltda, realizado em 11/05/2026, no valor de R$ 11.173,33.
+Qualquer dúvida, é só avisar."
+PED-0341,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0342,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0343,enviar,PAG-2026-042873,pagamentos_015.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Savana Tecnologia Ltda, realizado em 30/03/2026, no valor de R$ 9.730,09.
+Qualquer dúvida, é só avisar."
+PED-0344,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0345,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0346,enviar,PAG-2026-134074,pagamentos_046.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Nogueira & Tavares Soluções S.A., realizado em 02/10/2026, no valor de R$ 2.354,43.
+Qualquer dúvida, é só avisar."
+PED-0347,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar o valor exato do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0348,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0349,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0350,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0351,escalar,PAG-2026-137269,retorno_0093.xml,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0352,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0353,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0354,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0355,escalar,,,FALHA_TECNICA,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0356,escalar,PAG-2026-014379,tesouraria_2601_3001.txt,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0357,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0358,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0359,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0360,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0361,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0362,enviar,PAG-2026-129799,export_banco_088.xml,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Cometa Telecom ME, realizado em 24/09/2026, no valor de R$ 4.426,70.
+Qualquer dúvida, é só avisar."
+PED-0363,escalar,PAG-2026-058176,pagamentos_020.txt,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0364,escalar,PAG-2026-104985,pagamentos_jul_71.xml,ACESSO_NEGADO — RN02,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0365,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0366,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0367,enviar,PAG-2026-046038,tesouraria_0104_0804.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Compasso Engenharia Ltda, realizado em 06/04/2026, no valor de R$ 2.857,67.
+Qualquer dúvida, é só avisar."
+PED-0368,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0369,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar o valor exato do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0370,escalar,,,QUALIDADE_INSUFICIENTE,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0371,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0372,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0373,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar o valor exato do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0374,escalar,,,FALHA_TECNICA,"Olá! Recebi o seu pedido e vou encaminhá-lo ao time Financeiro.
+O Financeiro retornará o contato assim que possível."
+PED-0375,enviar,PAG-2026-011331,conciliacao_02.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Praça Comunicação Ltda, realizado em 23/01/2026, no valor de R$ 2.948,65.
+Qualquer dúvida, é só avisar."
+PED-0376,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0377,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0378,enviar,PAG-2026-008893,tesouraria_1301_2001.txt,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Araújo & Tavares Comunicação Ltda, realizado em 20/01/2026, no valor de R$ 3.746,14.
+Qualquer dúvida, é só avisar."
+PED-0379,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0380,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0381,enviar,PAG-2026-017445,Controle de pagamentos v3.xlsx,ENVIO_AUTORIZADO — RN02,"Olá! Segue o comprovante do pagamento ao fornecedor Nogueira & Moura Representações S.A., realizado em 05/02/2026, no valor de R$ 5.840,62.
+Qualquer dúvida, é só avisar."
+PED-0382,pedir_informacao,,,INFORMACAO_INSUFICIENTE,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data ou o valor do pagamento?
+Assim que receber, dou andamento ao seu pedido."
+PED-0383,pedir_informacao,,,PAGAMENTO_AMBIGUO,"Olá! Para localizar o comprovante, preciso de mais uma informação.
+Poderia me informar a data exata do pagamento?
+Assim que receber, dou andamento ao seu pedido."

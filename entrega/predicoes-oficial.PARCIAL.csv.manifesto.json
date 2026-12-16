@@ -1,0 +1,11 @@
+{
+  "estado": "INCOMPLETO_NAO_E_LOTE_FINAL",
+  "linhas_concluidas": 380,
+  "contagens": {
+    "concluido": 375,
+    "falha": 5,
+    "pendente": 7420
+  },
+  "suspensao": null,
+  "retencoes_abertas": []
+}

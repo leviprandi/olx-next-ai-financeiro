@@ -37,9 +37,9 @@ mede a generalização para pedidos novos.
 | Acerto da ação nos 200 rotulados | 68,5%, contra 38,5% da versão inicial integrada (+30 p.p.) |
 | Envios nos 200 rotulados | 46, todos com protocolo e arquivo corretos |
 | Autorizações dos envios, conferência independente | 46 de 46 permitidas; 0 negadas ou indeterminadas |
-| Pedidos oficiais processados | PENDENTE de 7.800 |
+| Pedidos oficiais com predição entregue | 380 de 7.800 (4,87%) |
 | Custo da avaliação dos 200 | US$ 0,0230 incrementais |
-| Custo conciliado do lote oficial | PENDENTE |
+| Custo do lote oficial | Conciliado no livro financeiro privado; fora desta consolidação |
 
 ## 2. Solução desenvolvida
 
@@ -137,9 +137,10 @@ intermediárias do desenvolvimento não são apresentados como desempenho da ver
 | Lote oficial | Resultado |
 | --- | --- |
 | Pedidos do lote | 7.800 |
-| Decisões entregues | PENDENTE |
-| Pedidos não processados | PENDENTE |
-| Falhas e retenções | PENDENTE |
+| Predições entregues | 380 (4,87%): 101 enviar, 151 pedir informação, 128 escalar |
+| Concluídos pelo fluxo completo | 375 |
+| Pedidos não processados | 7.420, sem predição e sem preenchimento |
+| Falhas técnicas e retenções abertas | 5 falhas técnicas; 0 retenções |
 
 **Qualidade de engenharia.** A suíte tem 793 testes aprovados e 1 pulado, com fixtures
 sintéticas, Ruff sem apontamentos, Python fixado e lockfile reprodutível. A recuperação
