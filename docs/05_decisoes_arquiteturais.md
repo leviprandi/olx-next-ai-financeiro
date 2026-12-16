@@ -1,5 +1,42 @@
 # Next AI — Grupo OLX | 05 — Decisões arquiteturais e estratégia de implementação
 
+## Adendo de 16/12/2026 — Missão Evidências v1.1
+
+A identificação contextual por evidências observáveis e a autorização
+independente foram ratificadas para as três ações oficiais simuladas.
+As decisões operacionais anteriores que usavam PI-04, PI-R, T1–T4,
+admissões residuais, bloqueio global por órfãos e certificação universal
+ficam revogadas como critérios desta missão. Fica revogada também a
+triagem sem envio como entrega da missão. Os textos, commits,
+contraexemplos e pareceres históricos permanecem preservados.
+
+ETL, SQLite, proveniência e verificador determinístico continuam como
+base. O backend deve executar recuperação estruturada e documental,
+verificar cobertura e preservar conflitos materiais antes de autorizar
+envio. A conveniência de pular inferência investigativa depende de
+ambas as buscas e dos gates. O modelo investiga por ferramentas
+tipadas, com projeção autorizada e minimizada. Decisão, autorização e
+saída permanecem no backend. Esses itens são requisitos de execução,
+sujeitos à comprovação em ensaio.
+
+A exigência anterior de inferência local para esta etapa DEV é
+substituída pontualmente pela escolha condicional do DeepSeek V4.1
+Flash 1214 via OpenRouter. Fica revogada a prioridade de StepFun da
+missão v1.1. DeepInfra é a primeira opção quando o endpoint cumprir
+privacidade, compatibilidade, preço e tool calling. StepFun dependia dos mesmos
+requisitos. Após consulta ao catálogo e à lista ZDR, a retomada fixou
+deepseek/deepseek-v4.1-flash-1214 e deepinfra/fp8, com ZDR, coleta negada
+e fallback desabilitado. A confirmação operacional permanece dependente
+do preflight autenticado, executado pelo candidato em sua conta DEV. A exceção
+DEV cobre exclusivamente fixtures sintéticas independentes. Dados
+oficiais, privados, derivados ou pseudonimizados ficam fora de
+qualquer acesso ou transferência da missão.
+
+O teto de US$ 5 é compartilhado pelo preflight, ensaios, auditoria e
+etapas futuras autorizadas. A janela DEV de 75 minutos teve como
+primeiro registro 01h47m47 de São Paulo, com limite nominal às
+03h02m47. [Plano](00_plano_execucao.md#adendo-de-16122026--missão-evidências-v11)
+
 **Versão:** v1.2 — ratificação final, encaminhamentos do parecer independente e autorização do Pacote 0, 14/12/2026 às 16h44 (São Paulo).
 
 **Estado:** D01–D34 ratificadas pelo candidato, com os encaminhamentos da revisão independente aceitos em 14/12/2026. Arquitetura encerrada. Pacote 0 autorizado; preparação inicial da conta DEV concluída segundo relato do candidato. Contratos, worktrees e benchmark ainda pendentes. A liberação dos Pacotes 1A/1B depende dos gates do Pacote 0; execução privada e lote dependem dos gates posteriores. Não há autorização nova para transmissão externa, commits de agentes, pushes ou publicação. Não foram produzidas medições novas nesta consolidação.

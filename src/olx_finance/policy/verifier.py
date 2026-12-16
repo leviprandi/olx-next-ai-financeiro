@@ -438,7 +438,7 @@ class DeterministicVerifier:
                     issue.kind == IssueKind.INVALID_FIELD
                     or (
                         issue.kind == IssueKind.UNPARSED_FRAGMENT
-                        and issue.affected_fields == ("protocol",)
+                        and (issue.affected_fields == ("protocol",) or issue.scope == "documental")
                     )
                 )
             )

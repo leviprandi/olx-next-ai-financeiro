@@ -388,3 +388,141 @@ A bateria, os controles de liberação, a projeção e os comandos privados est�
 no [relatório do Pacote 2](11_pacote_2_integracao.md). A confirmação original
 volta a ser avaliada com o mesmo gabarito e com o prompt de exemplos do
 Pacote 0.
+
+## Missão Evidências v1.1 — Preflight DEV de 16/12/2026
+
+**Primeira passagem do preflight: bloqueada.** A base foi
+inspecionada em leitura no commit
+`66e27a7bd6c9ea08a30a4b4db892216055381c0e`, o atendimento contextual
+historicamente reprovado. A outra worktree investigativa, no commit
+`869e8c8c9ea62571b9dc35beef9854477b2f0a3b`, parte da base PI-R comum e
+entrega apenas triagem. O commit contextual contém as três ações e
+concentra a reutilização pretendida. A worktree contextual e os
+metadados compartilhados do Git estavam fora da escrita da sessão.
+Nessa passagem, nenhum candidato novo foi implementado ou congelado.
+
+| Controle | Resultado observado |
+| --- | --- |
+| Dependências e SQLite | `uv` 0.13.15 instalou o lockfile offline em ambiente temporário. Python 3.14.11, SQLite 3.55.0. Criação, inserção e consulta FTS5 em memória confirmadas. |
+| Regressão da base | 678 testes aprovados em 20,48 s com `uv run --locked --offline pytest -q -p no:cacheprovider`. `ruff check .` aprovado e 96 arquivos já formatados. A suíte mantém o veredito histórico separado. |
+| Sonda documental | Seis arquivos sintéticos, duas sondas por formato TXT/XML/XLSX, com um marcador em cada arquivo em conteúdo estruturado com extensão de layout ou conteúdo livre. SHA-256 original conferido em 6/6. O campo `occurrences.raw` reteve o marcador em 6/6 e os campos normalizados consultados de protocolo, nome e identificador de fornecedor em 0/6. Isso demonstra uma lacuna na representação normalizada para esta sonda. |
+| Consulta de referência local | Trinta varreduras diretas dos seis arquivos, com busca literal em TXT/XML e leitura de células XLSX. Marcador localizado nas seis origens em cada varredura. p50 de 1,624 ms e p95 de 1,861 ms por varredura. Ingestão de toda a fixture sintética com as sondas em 22,9 ms. Trata-se de leitura literal de laboratório, sem validação de vínculo, índice de produção ou medição por pedido. |
+| Endpoint e privacidade | O catálogo público exibiu Flash 1214 como `deepseek/deepseek-v4.1-flash-1214` e anunciou DeepInfra a US$ 0,098 / 0,294 / 0,00294 por milhão de tokens de entrada, saída e leitura em cache. StepFun aparecia a US$ 0,075 / 0,30 / 0,0015 na mesma ordem. As tarifas eram promocionais. A consulta direta do DEV falhou na resolução DNS de `openrouter.ai`. Ficaram sem verificação o ID aceito pela API, slug efetivo do endpoint, condições de retenção, parâmetros, quotas da conta, saldo e continuação com ferramenta nativa. Nenhum provedor foi fixado. |
+| Isolamento da credencial | O arquivo dedicado era regular, de `devprojeto`, com modo 600. O teste de acesso confirmou leitura permitida ao processo genérico DEV. O conteúdo da chave permaneceu fechado. O runtime exclusivo e a política efetiva de logging da conta ficaram sem comprovação. |
+| Disponibilidade do auditor | Claude Code 2.1.347 disponível por caminho absoluto. `auth status` informou sessão sem login. O ensaio de barreira por `sandbox-exec` foi recusado pelo ambiente antes do teste de escrita. Auditoria independente não iniciada. |
+
+Tarifas de catálogo são referências públicas, sem cobrança observada.
+[Catálogo OpenRouter](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1214)
+· [Roteamento de provedores](https://openrouter.ai/docs/guides/routing/provider-selection)
+· [ZDR](https://openrouter.ai/docs/guides/features/zdr)
+
+**Medição integrada desta missão:** 0 pedidos e 0 chamadas de inferência.
+O dispêndio incremental desta execução no OpenRouter foi de US$ 0,00.
+Saldo e cobrança da conta ficaram sem conferência remota. Não há
+medição de ganho investigativo, tokens, cache, custo por resposta,
+latência do modelo, retries, Fast Path, vazão do agente ou retomada com
+o provedor. Os experimentos manuais com ferramentas simuladas e a
+suíte histórica continuam evidências distintas. O ensaio integrado e
+o parecer independente ficaram pendentes.
+
+**Viabilidade dos 7.800 pedidos:** indeterminada. Na projeção
+condicional da janela iniciada às 01h47m47, o piso seria de 19,61
+pedidos/min até as 14h ou 39,46 pedidos/min até as 10h, com 75 minutos
+de DEV, 60 de preparação e validação privada, 2 horas de revisão e
+margem de 20% sobre o processamento. São pisos de planejamento. A
+vazão observada é a de seis leituras documentais por sonda, sem
+capacidade demonstrada para processar pedidos. O lote oficial ficou
+fora da execução.
+
+### Retomada com orçamento simulado e execução autenticada separada
+
+As permissões pontuais permitiram gravar apenas na worktree isolada
+olx-evidencias-v11 e nos metadados necessários do Git, além de consultar o
+catálogo público. Os dois caminhos examinados no catálogo resolveram para
+deepseek/deepseek-v4.1-flash-1214. O endpoint deepinfra/fp8 estava na lista ZDR
+e anunciava ferramentas e parâmetros de raciocínio. O endpoint StepFun desse
+modelo não aparecia na lista consultada. A tarifa promocional publicada de
+DeepInfra era de US$ 0,098 de entrada, US$ 0,294 de saída e US$ 0,00294 de
+leitura em cache por milhão de tokens. A configuração está fixada em
+deepinfra/fp8, com fallback desabilitado, ZDR, coleta negada, suporte a
+parâmetros obrigatório e tetos de US$ 0,20 e US$ 0,60 por milhão de tokens de
+entrada e saída, respectivamente, sem preço por requisição. O orçamento
+reserva como pior caso o contexto inteiro de 1.048.576 tokens, mais 1.024 de
+saída incluindo raciocínio, a preço cheio e sem cache. A reserva pessimista
+por chamada é de US$ 0,2103296. O limite global é US$ 5, com US$ 0,50
+reservados para a auditoria.
+[Catálogo do modelo](https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash-1214/endpoints)
+· [Lista ZDR](https://openrouter.ai/api/v1/endpoints/zdr)
+· [Regras de roteamento](https://openrouter.ai/docs/guides/routing/provider-selection)
+
+Um subprocesso protegido leu o diff, teve a escrita recusada em arquivo de
+teste e confirmou Claude Code 2.1.347 autenticado por claude.ai no plano Pro,
+sem egress nessa checagem e sem acesso ao diretório da chave do OpenRouter.
+A chave não foi aberta pelo Codex. O candidato autorizou a implementação
+com transporte simulado e a execução autenticada em seu Terminal DEV.
+
+#### Resultados medidos em DEV sintético
+
+| Controle | Resultado |
+| --- | --- |
+| Regressões | 689 testes aprovados com Python 3.14.11 e lockfile offline. Ruff lint e formatação aprovados. |
+| Contraprova sem LLM | A consulta estruturada de controle não apontou o conflito sem protocolo da sonda E06 nas três origens. A recuperação combinada encontrou conflito em TXT, XML e XLSX. O controle E07 manteve o envio simulado diante do mesmo valor de fornecedor alheio. Protocolo pertinente em coluna não mapeada e centro concorrente apesar da extração aparentemente válida também produziram impedimento. |
+| Tool calling simulado | Validou dois IDs na mesma resposta, continuação com mensagem assistant e reasoning_details intactos, recusa de shell e resposta por ID. Na sonda de expansão, uma busca por termo de fornecedor recuperou nova evidência, mantendo a lacuna aberta. A hipótese fabricada não gerou envio. |
+| Falhas e orçamento | Erro de consulta obrigatória bloqueou envio. Os testes conservaram reserva após reabrir o SQLite, bloquearam duplicatas, pararam antes de nova inferência sem saldo seguro e preservaram a reserva da auditoria. |
+| Lote simulado | 30 pedidos em 15 cenários com duas formulações cada, 30/30 ações conforme o gabarito sintético, 30 IDs exportados após reabertura do checkpoint. 8 envios simulados, 4 perguntas e 18 escalonamentos. 52 respostas simuladas, 12 buscas documentais investigativas e 6 consultas de lacuna. Zero falhas técnicas observadas no lote. |
+| Medição local | 0,044064 s de ingestão e 0,203111 s no total. p50/p95 de 3,743/7,476 ms por pedido. Na via rápida, 18 pedidos e p50/p95 de 2,620/4,847 ms. Na investigativa, 12 pedidos e p50/p95 de 6,185/8,290 ms. Vazão local com transporte simulado de 8.862,16 pedidos/min, incluindo ingestão e retomada. |
+
+Snapshot do ensaio
+snap-96f1b3df34ab6f9ac48788b48d84f21135363c2646d656a42212b390478f9095.
+Skill carregada com SHA-256
+909d1d6e227c571d9d7e9129a505d1e5dfa879cc6782c7da8ecb3811c998459b.
+A configuração do checkpoint inclui snapshot, Skill, perfil, índice
+documental-1.1, inventário EVIDENCIAS-1.1 e revisão CONTEXTUAL-1.0.
+Os cálculos de percentis usam o posto superior. Os tokens do transporte
+simulado não foram considerados medidas. Custos efetivos desta execução no
+OpenRouter foram US$ 0,00, com zero chamadas autenticadas.
+
+#### Reprodução no Terminal da conta devprojeto
+
+Faça as etapas somente na worktree isolada do commit congelado. O terminal
+deve operar com saldo disponível, chave dedicada sem reset ou BYOK, recarga
+automática desligada, ZDR efetivo, coleta vedada e logging opcional de
+conteúdo desativado. A confirmação do operador é explícita no argumento.
+O programa recebe a chave apenas pelo descritor 3, valida dono e modo 600,
+fecha o descritor depois da leitura e usa o segredo só no cabeçalho HTTPS
+do host fixo. O livro SQLite e o checkpoint ficam em
+~/.local/state/olx-evidencias-v11, com modo 700 no diretório. Use o mesmo
+livro para todas as chamadas desta missão. Uma tentativa de entrega
+incerta mantém a reserva e bloqueia o reenvio automático.
+
+~~~sh
+olx_dev=/Users/devprojeto/Projetos/OLX_Case_NextIA_Financeiro
+olx_work=/Users/devprojeto/.codex/worktrees/olx-evidencias-v11/OLX_Case_NextIA_Financeiro
+cd "$olx_work" || exit 1
+git rev-parse HEAD
+UV_CACHE_DIR="$olx_dev/.tooling/uv-cache" \
+UV_PYTHON_INSTALL_DIR="$olx_dev/.tooling/python" \
+  "$olx_dev/.tooling/bin/uv" sync --locked --offline
+/usr/bin/env -i PATH=/usr/bin:/bin PYTHONPATH="$PWD/src" \
+  "$PWD/.venv/bin/python" -B -m evaluation.evidencias_v11 \
+  preflight --privacidade-confirmada 3<"$HOME/.config/olx-case/openrouter.key"
+~~~
+
+A sonda faz uma consulta de limite da chave, realiza um ciclo de ferramenta
+nativa com retorno local imprevisível, verifica o modelo e o provedor, registra
+o custo das respostas e reconcilia o uso com o OpenRouter. Compartilhe
+somente o JSON agregado. Em caso de falha, preserve o recibo e o livro.
+Se a sonda passar, o modo sintetico-real executa as mesmas fixtures geradas
+pelo código e exige a aprovação da sonda no mesmo livro e versão da Skill.
+Se a auditoria independente autorizada precisar reproduzir a sonda real,
+o candidato pode executar preflight-auditoria no mesmo Terminal e livro,
+com a reserva da auditoria, sem entregar a credencial ao auditor.
+
+**Estado de liberação.** Pendente de sonda autenticada, medição integrada
+com OpenRouter e parecer independente único de Claude Opus com esforço
+Alto. Não há parecer neste registro. O backend trata registros brutos
+sem papel ou autorização comprovados como impedimento, sem projetar
+texto bruto. Os resultados simulados não demonstram interpretação real
+desses registros, cobrança, rate limits, latência de rede, vazão real ou
+viabilidade para os 7.800 pedidos. O lote e os dados oficiais permanecem
+fora da execução.

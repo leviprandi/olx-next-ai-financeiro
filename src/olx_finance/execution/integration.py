@@ -5,6 +5,8 @@ import re
 from pathlib import Path
 
 from olx_finance.agent.inference import InferenceBackend
+from olx_finance.agent.limits import AgentLimits
+from olx_finance.agent.openrouter import OpenRouterBackend
 from olx_finance.agent.pipeline import AgentPipeline
 from olx_finance.data.directory import SQLiteOrgDirectory
 from olx_finance.data.retrieval import SQLiteRetrieval
@@ -28,11 +30,14 @@ def sqlite_pipeline(
     backend: InferenceBackend,
     *,
     mode: OperationalMode | str | None = None,
+    document_search: bool = False,
 ) -> AgentPipeline:
-    retrieval = SQLiteRetrieval(store)
+    native = isinstance(backend, OpenRouterBackend)
+    retrieval = SQLiteRetrieval(store, document_search=document_search or native)
     directory = SQLiteOrgDirectory(store)
     return AgentPipeline(
         backend=backend,
+        limits=AgentLimits(tools_per_turn=2) if native else None,
         mode=mode,
         retrieval=retrieval,
         directory=directory,

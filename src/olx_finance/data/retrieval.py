@@ -27,6 +27,7 @@ from olx_finance.contracts.retrieval import (
     SourceState,
 )
 
+from . import documentary
 from . import normalize as norm
 from .fragments import verified_xml_protocol, xml_duplicate_comparison
 from .linkage import LINK_FIELDS, LINK_PAIRS
@@ -447,16 +448,21 @@ def partial_candidates(db, criteria):
 
 
 class SQLiteRetrieval:
-    def __init__(self, store: FinancialStore):
+    def __init__(self, store: FinancialStore, *, document_search: bool = False):
         self.store = store
+        self.document_search = document_search
 
     def retrieve(self, request: Request, interpretation: InterpretedRequest) -> RetrievalResult:
         interpretation.verify_evidence(request.text)
         with self.store.read() as db:
-            return self.retrieve_in_snapshot(db, request, interpretation)
+            return self.retrieve_in_snapshot(
+                db, request, interpretation, document_search=self.document_search
+            )
 
     @staticmethod
-    def retrieve_in_snapshot(db, request: Request, interpretation: InterpretedRequest):
+    def retrieve_in_snapshot(
+        db, request: Request, interpretation: InterpretedRequest, *, document_search=False
+    ):
         interpretation.verify_evidence(request.text)
         snapshot = snapshot_id(db)
         coverage = []
@@ -550,12 +556,15 @@ class SQLiteRetrieval:
             )
             for query in ("estruturada", "aproximada", "concorrentes", "lacunas"):
                 record(query, status=CoverageStatus.NOT_APPLICABLE, reason=reason)
-            return RetrievalResult(
+            result = RetrievalResult(
                 request_id=request.request_id,
                 snapshot=snapshot,
                 candidates=(),
                 issues=(),
                 coverage=tuple(coverage),
+            )
+            return (
+                documentary.extend(db, request, result, (), hydrate) if document_search else result
             )
 
         values = defaultdict(list)
@@ -684,10 +693,15 @@ class SQLiteRetrieval:
         operation("lacunas", observable_defects, relevant, gap_query=True)
         candidates, related = hydrate(db, selected, gaps)
         issues.update((item.issue_id, item) for item in related)
-        return RetrievalResult(
+        result = RetrievalResult(
             request_id=request.request_id,
             snapshot=snapshot,
             candidates=candidates,
             issues=tuple(issues.values()),
             coverage=tuple(coverage),
+        )
+        return (
+            documentary.extend(db, request, result, relevant, hydrate)
+            if document_search
+            else result
         )

@@ -1,4 +1,43 @@
 # Next AI — Grupo OLX | 00 — Plano de execução
+
+## Adendo de 16/12/2026 — Missão Evidências v1.1
+
+O candidato autorizou uma janela de 75 minutos corridos em DEV na conta
+`devprojeto`, só com fixtures sintéticas. O primeiro registro de início
+foi às 01h47m47 de São Paulo, com limite nominal às 03h02m47. A divisão
+prevista era de 10 minutos de preflight, 40 de implementação e ensaios e
+25 para uma auditoria independente, por Claude Opus com esforço Alto e
+pela assinatura existente. O primeiro preflight foi bloqueado. Na retomada,
+o candidato autorizou separar a implementação e os ensaios simulados da
+execução autenticada em seu Terminal DEV. A liberação depende do preflight
+autenticado, do ensaio real e da auditoria. [Resultados](06_experimentos.md#missão-evidências-v11--preflight-dev-de-16122026)
+
+O candidato deve produzir as três ações oficiais em simulação, com
+identificação contextual por evidências observáveis e autorização
+independente pelo backend. Ficam revogados como critérios ou entregas
+desta missão PI-04, PI-R, T1–T4, admissões residuais, bloqueio global por
+órfãos, certificação universal e triagem como saída única. O histórico e
+os pareceres anteriores permanecem registrados.
+
+A prioridade anterior de StepFun foi substituída pela preferência
+condicional por DeepInfra para DeepSeek V4.1 Flash 1214 via OpenRouter.
+A configuração da retomada fixa o ID versionado
+deepseek/deepseek-v4.1-flash-1214 e o endpoint deepinfra/fp8, após a consulta
+pública de catálogo e ZDR. A continuação de ferramenta e a cobrança exigem
+verificação autenticada. O roteamento usa parâmetros de privacidade e
+tem fallback automático desabilitado. O teto de US$ 5 é global e inclui preflight,
+ensaios, auditoria e etapas futuras especificamente autorizadas. Dados
+oficiais ou privados, incluindo derivados e pseudonimizados, ficam fora
+da execução e de qualquer transferência externa. Lote, envio real,
+merge, push e publicação continuam fora da autorização.
+
+A meta de 10h e o prazo oficial de 14h permanecem referências em São
+Paulo. A projeção com a janela DEV completa, 60 minutos de validação
+privada e preparação, 2 horas de revisão e margem de 20% sobre o
+processamento exigiria 39,46 pedidos/min para 10h ou 19,61 pedidos/min
+para 14h. São requisitos de planejamento. A execução do lote depende de
+autorização própria e de capacidade verificada.
+
 **Atualização de 14/12/2026 (São Paulo).** Diagnóstico concluído. Auditoria concluída com ressalvas e errata. Regras de negócio v1.0 definitivamente ratificadas. Arquitetura D01–D34 ratificada; revisão independente encerrada com ressalvas aceitas. Pacote 0 autorizado pelo candidato em 14/12 às 16h44. Preparação inicial DEV concluída conforme relato; veja o estado de engenharia do Pacote 0 na seção 8.
 
 ## 1. Divisão flexível de trabalho

@@ -1,5 +1,36 @@
 # Next AI — Grupo OLX | 03 — Regras de negócio e critérios de avaliação
 
+## Adendo de 16/12/2026 — Premissa contextual da Missão Evidências v1.1
+
+RN01–06, R1, R2 e PRI continuam aplicáveis. A identificação contextual
+considera as evidências disponíveis e materialmente relacionadas ao
+pedido. A recuperação estruturada e documental é obrigatória para
+concluir envio simulado. Concorrentes plausíveis continuam em análise
+independentemente de permissões. O backend decide, com autorização
+independente pelo cadastro. Conflito material de identificação ou
+autorização impede envio enquanto pendente, inclusive após selecionar
+a via. O fallback de RN02 exige ausência demonstrada no original. Um
+registro sem vínculo observável não bloqueia globalmente o atendimento.
+O risco residual aceito se restringe à perda histórica que deixa o
+defeito inobservável. Evidência existente que a busca deixa de encontrar
+permanece uma falha de recuperação.
+
+Ficam expressamente revogados como critérios normativos desta missão
+os mecanismos históricos de PI-04 e PI-R, T1–T4, admissões residuais,
+bloqueio global por órfãos e certificação universal. A triagem sem
+envio deixa de ser a entrega prevista. As três ações oficiais
+permanecem exigidas. Envio é predição e rascunho em DEV.
+
+A escolha de DeepSeek V4.1 Flash 1214 via OpenRouter para DEV sintético
+é condicionada ao preflight, com DeepInfra preferencial em substituição
+à prioridade anterior de StepFun. O catálogo e a lista ZDR qualificaram
+deepinfra/fp8 para a configuração única da retomada, com o ID versionado
+deepseek/deepseek-v4.1-flash-1214 e fallback desabilitado. A operação real
+ainda depende de validação. O teto global de US$ 5 e a janela DEV de 75 minutos a
+partir de 01h47m47 de São Paulo são restrições da missão. A autorização
+exclui acesso e transferência de dados oficiais ou privados, inclusive
+derivados e pseudonimizados, e execução do lote. [Plano](00_plano_execucao.md#adendo-de-16122026--missão-evidências-v11)
+
 **Versão:** v1.0 — ratificada em 14/12/2026. Preserva a v0.1 como registro histórico.
 **Estado:** v1.0 ratificada expressamente pelo candidato em 14/12/2026, com 36 decisões e sete revisões (REV-01 a REV-07). AVL-04 permanece condicionada ao prazo. Etapa de regras de negócio encerrada. Arquitetura e implementação aguardam autorização.
 **Escopo:** contrato de comportamento e avaliação, sem selecionar arquitetura, stack, modelos ou algoritmos definitivos; não autoriza implementação, publicação ou comunicação externa.

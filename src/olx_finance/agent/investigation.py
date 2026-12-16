@@ -24,6 +24,7 @@ from olx_finance.contracts.retrieval import (
 from olx_finance.contracts.tools import (
     ARGUMENT_MODELS,
     AuthorizedSummary,
+    DocumentSearchArgs,
     FinancialTools,
     GapArgs,
     InternalToolResult,
@@ -54,6 +55,8 @@ from olx_finance.policy.verifier import (
 
 from .inference import InferenceBackend, InferenceError
 from .limits import AgentLimits
+from .native import Conclusion, function_tool, load_skill, tool_calls, tool_message
+from .openrouter import OpenRouterBackend
 from .temporal import normalize_token
 
 OPERATION_FOR = {
@@ -63,6 +66,7 @@ OPERATION_FOR = {
     InvestigationReason.RELEVANT_COVERAGE_GAP: ToolName.LOOKUP_GAPS,
 }
 STOP = "encerrar"
+DOCUMENT_TOOL = "buscar_evidencias"
 PROMPT_VERSION = "contextual-inv-1"
 SYSTEM_PROMPT = """Você investiga um pedido de comprovante com ferramentas restritas.
 Escolha UMA operação entre as oportunidades listadas, ou "encerrar". Argumentos só podem usar
@@ -254,6 +258,8 @@ class Investigator:
         if self.tools_factory:
             state.bound_tools = self.tools_factory(request, interpretation, retrieval)
         self._expose(request, state)
+        if isinstance(self.backend, OpenRouterBackend):
+            return self._run_native(request, clues, state, report)
         budget = {"turns": self.limits.investigation_turns, "attempts": self.limits.tool_attempts}
         idle = 0
         while True:
@@ -302,6 +308,145 @@ class Investigator:
         return state.retrieval, state.identification, report
 
     # ------------------------------------------------------------------------------
+    def _run_native(self, request, clues, state, report):
+        if state.bound_tools is None or not state.bound_tools.retrieval.document_search:
+            raise InferenceError("perfil nativo sem busca documental obrigatória")
+        if not any(
+            item.required and item.query == "documental" for item in state.retrieval.coverage
+        ):
+            raise InferenceError("cobertura documental obrigatória ausente")
+        skill, _ = load_skill()
+        current = self._native_context(request, clues, state, report)
+        history = [
+            {"role": "system", "content": skill},
+            {"role": "user", "content": json.dumps(current, ensure_ascii=False)},
+        ]
+        visible, issued = set(current["refs"]), set()
+        idle = 0
+        metric_start = len(self.backend.metrics)
+        toolset = self._native_tools()
+        for turn in range(self.limits.investigation_turns):
+            allow_tools = (
+                report.attempts < self.limits.tool_attempts
+                and idle < self.limits.max_idle_turns
+                and turn + 1 < self.limits.investigation_turns
+            )
+            message = self.backend.tool_turn(history, tools=toolset, allow_tools=allow_tools)
+            report.turns += 1
+            calls = tool_calls(message)
+            if not calls:
+                conclusion = Conclusion.model_validate_json(message.get("content") or "")
+                conclusion.verify(visible, candidate_refs=state.candidate_refs)
+                if conclusion.estado == "identificado" and (
+                    DOCUMENT_TOOL not in report.tool_calls
+                    or state.identification.status != IdentificationStatus.IDENTIFIED
+                    or (
+                        conclusion.candidato is not None
+                        and state.candidate_refs[conclusion.candidato]
+                        != state.identification.selected_candidate_id
+                    )
+                ):
+                    raise InferenceError("hipótese sem sustentação determinística")
+                report.stop_reason = "conclusao_validada"
+                break
+            if (
+                not allow_tools
+                or len(calls) > self.limits.tools_per_turn
+                or len(calls) + report.attempts > self.limits.tool_attempts
+                or any(call.identifier in issued for call in calls)
+            ):
+                raise InferenceError("limite ou IDs de tool calling inválidos")
+            history.append(message)
+            before = self._signature(state.identification)
+            for call in calls:
+                issued.add(call.identifier)
+                report.attempts += 1
+                response = self._native_execute(request, clues, state, call, report)
+                visible.update(response.get("refs", []))
+                history.append(tool_message(call, response))
+            if before == self._signature(state.identification):
+                idle += 1
+            else:
+                idle = 0
+                report.progress_turns += 1
+        else:
+            raise InferenceError("investigação sem conclusão validada")
+        for metric in self.backend.metrics[metric_start:]:
+            report.prompt_tokens += metric.get("entrada", 0)
+            report.output_tokens += metric.get("saida", 0)
+            report.seconds += metric["segundos"]
+        return state.retrieval, state.identification, report
+
+    @staticmethod
+    def _native_tools():
+        tools = [
+            function_tool(
+                name.value,
+                "Execute somente quando listado nas oportunidades e com o escopo do backend.",
+                model.model_json_schema(),
+            )
+            for name, model in ARGUMENT_MODELS.items()
+        ]
+        tools.append(
+            function_tool(
+                DOCUMENT_TOOL,
+                "Faça contraprova por OR sem protocolo, dentro do pedido.",
+                DocumentSearchArgs.model_json_schema(),
+            )
+        )
+        return tuple(tools)
+
+    def _native_context(self, request, clues, state, report):
+        payload = self._model_payload(
+            request, state.interpretation, clues, state, self._opportunities(state, clues)
+        )
+        payload.pop("pedido")  # Só literais da interpretação validados pelo backend.
+        payload["refs"] = sorted(set().union(*payload["referencias"].values()))
+        payload["sinais"] = {
+            "estado": state.identification.status.value,
+            "lacunas": bool(state.identification.gap_ids),
+            "conflito": bool(state.identification.conflict_ids),
+        }
+        payload["tentativas_restantes"] = self.limits.tool_attempts - report.attempts
+        return payload
+
+    def _native_execute(self, request, clues, state, call, report):
+        try:
+            if call.name == DOCUMENT_TOOL:
+                args = DocumentSearchArgs.model_validate_json(call.arguments)
+                fingerprint = f"{DOCUMENT_TOOL}:{','.join(sorted(set(args.campos)))}"
+                if fingerprint in state.seen:
+                    raise ValueError("consulta repetida")
+                state.seen.add(fingerprint)
+                tools = state.bound_tools
+                result = tools.buscar_evidencias(args, tools.context())
+                before = {issue.issue_id for issue in state.retrieval.issues}
+                state.retrieval = merge_retrieval(state.retrieval, result, None)
+                state.identification = self.verifier.verify(
+                    request, state.interpretation, state.retrieval
+                )
+                for issue in result.issues:
+                    if issue.issue_id not in before:
+                        state.gap_refs[f"g{len(state.gap_refs) + 1}"] = issue.issue_id
+                self._expose(request, state)
+                report.tool_calls.append(DOCUMENT_TOOL)
+            else:
+                args = json.loads(call.arguments)
+                if not isinstance(args, dict):
+                    raise ValueError("argumentos devem ser um objeto")
+                self._execute(
+                    request,
+                    clues,
+                    state,
+                    self._opportunities(state, clues),
+                    (call.name, args),
+                    report,
+                )
+        except ValueError, VerificationError, _Defect:
+            report.rejected += 1
+            return {"erro": "operacao_ou_argumento_fora_do_escopo"}
+        return self._native_context(request, clues, state, report)
+
     @staticmethod
     def _signature(identification: IdentificationResult):
         return (
@@ -388,11 +533,11 @@ class Investigator:
                 }
         return {}
 
-    def _ask_model(self, request, interpretation, clues, state, opportunities, report):
+    def _model_payload(self, request, interpretation, clues, state, opportunities):
         for lead in (o.lead for o in opportunities):
             if lead.reason == InvestigationReason.RELEVANT_COVERAGE_GAP:
-                handle = f"g{len(state.gap_refs) + 1}"
-                state.gap_refs.setdefault(handle, lead.evidence_ref)
+                if lead.evidence_ref not in state.gap_refs.values():
+                    state.gap_refs[f"g{len(state.gap_refs) + 1}"] = lead.evidence_ref
         payload = {
             "pedido": request.text,
             "oportunidades": [
@@ -415,6 +560,10 @@ class Investigator:
             "resumos_autorizados": [s.model_dump(mode="json") for s in state.view],
             "inconclusivo": not state.view,
         }
+        return payload
+
+    def _ask_model(self, request, interpretation, clues, state, opportunities, report):
+        payload = self._model_payload(request, interpretation, clues, state, opportunities)
         try:
             reply = self.backend.chat(
                 SYSTEM_PROMPT, json.dumps(payload, ensure_ascii=False), Proposal.schema

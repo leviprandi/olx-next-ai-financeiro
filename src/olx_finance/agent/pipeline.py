@@ -42,6 +42,7 @@ from .investigation import (
     is_grounded,
 )
 from .limits import AgentLimits
+from .openrouter import OpenRouterBackend
 
 log = logging.getLogger(__name__)
 
@@ -92,6 +93,7 @@ class AgentPipeline:
         mode: OperationalMode | str | None = None,
     ) -> None:
         self.mode = resolve_mode(mode)
+        self.backend = backend
         self.limits = limits or AgentLimits()
         self.interpreter = Interpreter(
             backend, max_corrections=self.limits.interpretation_corrections
@@ -114,6 +116,8 @@ class AgentPipeline:
         on_interpreted: Callable[[InterpretedRequest], None] | None = None,
     ) -> Processed:
         started = time.perf_counter()
+        if isinstance(self.backend, OpenRouterBackend):
+            self.backend.begin_request(request.request_id)
         audit = AuditRecord(request.request_id, mode=resolve_mode(self.mode).value)
         decision, facts, clues, retrieval = self._decide(
             request, interpretation, audit, on_interpreted
@@ -166,7 +170,14 @@ class AgentPipeline:
             auths = self.investigator.authorizations(
                 request, retrieval, identification.plausible_candidate_ids
             )
-            if identification.leads and not is_grounded(identification, auths):
+            documentary_gaps = isinstance(self.backend, OpenRouterBackend) and any(
+                item.query == "documental"
+                and set(item.issue_ids).intersection(identification.gap_ids)
+                for item in retrieval.coverage
+            )
+            if (identification.leads or documentary_gaps) and not is_grounded(
+                identification, auths
+            ):
                 audit.path = "investigation"
                 prior = decide(
                     request, interpretation, identification, retrieval, auths, mode=self.mode

@@ -157,3 +157,53 @@ O Codex implementou e verificou o candidato em DEV com fixtures sintéticas. A r
 ### Atendimento contextual em DEV (15/12/2026)
 
 Codex implementou a decisão por evidências observáveis com fixtures sintéticas e o Qwen local em loopback. Claude Code Opus, esforço alto, recebe o candidato congelado para uma auditoria final independente. O perfil mantém as três decisões e a execução do runner em DEV. [Registro técnico](17_atendimento_contextual.md)
+
+## 16/12/2026 — Missão Evidências v1.1 em DEV
+
+**Codex (GPT-6).** Leu integralmente a missão e o prompt de referência
+a partir dos anexos do candidato. A solicitação de exemplo do prompt
+foi tratada como dado de simulação. Os arquivos foram observados como
+regulares, de `devprojeto`, com os seguintes SHA-256.
+
+- Missão `1147e47fb6e14f3afc3bb4bc5e70cc3d20f116cdcda84f22b03feda4a4996457`.
+- Prompt de referência `9ff510fabb92cde254833e1f386d272ef23c6ea6ac41cf79ebbe38fbcd3ac20e`.
+
+A consulta web foi restrita às páginas públicas do OpenRouter. A
+análise de código, FTS5, regressões e sondas usou apenas o histórico de
+engenharia e fixtures sintéticas. Nenhum prompt foi carregado em um
+runtime financeiro. As medições anteriores que usaram ferramentas
+simuladas permanecem evidência preliminar. [Experimentos e resultados](06_experimentos.md#missão-evidências-v11--preflight-dev-de-16122026)
+
+**DeepSeek e Claude Opus.** O preflight não passou. DeepSeek não foi
+invocado. Claude Code foi consultado somente por versão, ajuda e estado
+local de autenticação, sem iniciar a auditoria por Opus. Para esta
+missão, houve zero chamadas pagas, US$ 0,00 de dispêndio no OpenRouter e
+nenhum parecer independente. A chave dedicada teve somente metadados
+e permissões checados. Nenhum dado oficial ou privado foi acessado ou
+transferido. Nenhum lote ou publicação foi iniciado.
+
+**Versionamento.** Os adendos e esta consolidação ficaram em patch
+verificado contra `66e27a7bd6c9ea08a30a4b4db892216055381c0e`.
+A sessão não tinha escrita na worktree contextual nem nos metadados
+do Git compartilhado. Nenhum commit novo foi criado.
+
+### Retomada autorizada em 16/12/2026
+
+O candidato autorizou permissões pontuais de escrita para a worktree
+isolada e seus metadados Git e consultas HTTPS públicas ao OpenRouter.
+Confirmou que a execução autenticada ficaria sob sua responsabilidade
+no Terminal da conta devprojeto. O Codex integrou a busca documental,
+o adaptador nativo, o controle de gasto e a reprodução com transporte
+simulado. O exercício preservou o atendimento contextual histórico em
+66e27a7bd6c9ea08a30a4b4db892216055381c0e como base de engenharia.
+Os arquivos comuns conservaram as regras oficiais e o histórico das
+decisões revogadas.
+
+Claude Code 2.1.347 confirmou autenticação Pro local em subprocesso
+protegido. A prova de escrita foi feita com arquivo temporário, excluído
+após a verificação. Nenhuma auditoria por Opus foi iniciada. A chave
+financeira, dados oficiais, originais privados e rótulos ficaram fora
+da execução do Codex. Nenhuma inferência foi feita no OpenRouter e o
+gasto efetivo foi US$ 0,00. O candidato permanece responsável por
+executar e compartilhar apenas o recibo sintético agregado.
+[Reprodução, métricas e pendências](06_experimentos.md#retomada-com-orçamento-simulado-e-execução-autenticada-separada)

@@ -1,6 +1,6 @@
 from datetime import date
 from enum import StrEnum
-from typing import Annotated, Protocol, Self
+from typing import Annotated, Literal, Protocol, Self
 
 from pydantic import Field, StringConstraints, model_validator
 
@@ -43,6 +43,13 @@ class PaymentSearchArgs(Contract):
         if not any((self.protocol, self.supplier_ref, self.from_date, self.min_cents is not None)):
             raise ValueError("consulta exige pelo menos um indício estruturado")
         return self
+
+
+class DocumentSearchArgs(Contract):
+    operador: Literal["OR"]
+    campos: Annotated[
+        list[Literal["fornecedor", "cnpj", "data", "valor"]], Field(min_length=1, max_length=4)
+    ]
 
 
 class OccurrenceArgs(Contract):

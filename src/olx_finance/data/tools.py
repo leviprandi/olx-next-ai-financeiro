@@ -12,11 +12,13 @@ from olx_finance.contracts.retrieval import (
     PaymentCandidate,
 )
 from olx_finance.contracts.tools import (
+    DocumentSearchArgs,
     InternalToolResult,
     SupplierHypothesis,
     ToolContext,
 )
 
+from . import documentary
 from . import normalize as norm
 from .query import normalize_clue
 from .retrieval import (
@@ -139,6 +141,43 @@ class BoundFinancialTools:
             issue_ids=tuple(item.issue_id for item in issues),
             duration_ms=(time.perf_counter_ns() - started) // 1_000_000,
         )
+
+    def buscar_evidencias(self, args: DocumentSearchArgs, ctx):
+        self._check(ctx)
+        started = time.perf_counter_ns()
+        if not self.retrieval.document_search:
+            raise ValueError("busca documental fora do perfil")
+        criteria = tuple(
+            Criterion(column, values)
+            for clue, column in (
+                (Clue.SUPPLIER, "supplier_name"),
+                (Clue.TAX_ID, "supplier_id"),
+                (Clue.DATE, "payment_date"),
+                (Clue.AMOUNT, "amount_cents"),
+            )
+            if (values := tuple(self._values(clue)))
+        )
+        with self.retrieval.store.read() as db:
+            self._snapshot(db)
+            targets = documentary.make_targets(db, criteria, self.result.candidates)
+            ids, defects = documentary.collect(
+                db,
+                targets,
+                fields=frozenset(args.campos),
+                expand=True,
+                already_covered=(
+                    item.source
+                    for item in self.result.issues
+                    if item.kind in (IssueKind.VERIFIED_DUPLICATE, IssueKind.UNPARSED_FRAGMENT)
+                ),
+            )
+            known = {candidate.candidate_id for candidate in self.result.candidates}
+            candidates, related = hydrate(db, ids - known, ())
+        issues = tuple({item.issue_id: item for item in (*defects, *related)}.values())
+        coverage = self._coverage(
+            ctx, "investigacao_documental", started, candidates=candidates, issues=issues
+        )
+        return InternalToolResult(candidates=candidates, issues=issues, coverage=(coverage,))
 
     def resolver_fornecedor(self, args, ctx):
         self._check(ctx)

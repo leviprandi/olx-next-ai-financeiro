@@ -1,0 +1,318 @@
+"""OpenRouter fixado para a missão v1.1. Transporte real só pela CLI sintética."""
+
+import hashlib
+import http.client
+import json
+import re
+import sqlite3
+import time
+from contextlib import closing, contextmanager
+from decimal import ROUND_CEILING, Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+
+from .inference import ChatReply, InferenceError
+
+MODEL = "deepseek/deepseek-v4.1-flash-1214"
+ENDPOINT = "deepinfra/fp8"
+HOST = "openrouter.ai"
+CONTEXT = 1_048_576
+OUTPUT = 1_024
+# Preço cheio (sem a promoção de 51%), em USD/milhão de tokens.
+INPUT_CAP = Decimal("0.20")
+OUTPUT_CAP = Decimal("0.60")
+NANO = 1_000_000_000
+TOTAL = 5 * NANO
+AUDIT_RESERVE = NANO // 2
+MAX_BODY = 64 * 1024
+
+
+class BudgetError(InferenceError):
+    """Custo, chave ou reserva sem confirmação suficiente."""
+
+
+def nanos(value: Any) -> int:
+    try:
+        number = Decimal(str(value))
+        if not number.is_finite() or number < 0 or number > 100:
+            raise ValueError
+        return int((number * NANO).to_integral_value(rounding=ROUND_CEILING))
+    except InvalidOperation, ValueError, TypeError:
+        raise BudgetError("valor monetário ausente ou inválido") from None
+
+
+def worst_case(max_output: int = OUTPUT) -> int:
+    """Tarifa cheia, sem cache, todo o contexto e toda a saída, incluindo raciocínio."""
+    if type(max_output) is not int or not 1 <= max_output <= OUTPUT:
+        raise BudgetError("limite de saída inválido")
+    return nanos((CONTEXT * INPUT_CAP + max_output * OUTPUT_CAP) / 1_000_000)
+
+
+def profile() -> dict:
+    return {
+        "model": MODEL,
+        "provider": {
+            "only": [ENDPOINT],
+            "allow_fallbacks": False,
+            "require_parameters": True,
+            "data_collection": "deny",
+            "zdr": True,
+            "max_price": {
+                "prompt": float(INPUT_CAP),
+                "completion": float(OUTPUT_CAP),
+                "request": 0,
+            },
+        },
+        "temperature": 0,
+        "reasoning": {"effort": "low"},
+        "max_tokens": OUTPUT,
+        "stream": False,
+    }
+
+
+class BudgetLedger:
+    """Um SQLite persistente por missão e chave, compartilhado com a auditoria."""
+
+    def __init__(self, path: Path, *, key_id: str, remote_usage: int):
+        if not 0 <= remote_usage <= TOTAL or path.is_symlink():
+            raise BudgetError("saldo ou caminho do livro inválido")
+        self.path = path
+        with self.transaction() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS scope(id TEXT PRIMARY KEY, baseline INTEGER, floor INTEGER)"
+                " STRICT"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS calls("
+                "id TEXT PRIMARY KEY, reserved INTEGER NOT NULL, charged INTEGER, "
+                "CHECK(reserved>0), CHECK(charged>=0)) STRICT"
+            )
+            db.execute("CREATE TABLE IF NOT EXISTS preflight(skill TEXT PRIMARY KEY) STRICT")
+            row = db.execute("SELECT id FROM scope").fetchone()
+            if row is None:
+                db.execute("INSERT INTO scope VALUES (?,?,?)", (key_id, remote_usage, remote_usage))
+            elif row[0] != key_id:
+                raise BudgetError("livro pertence a outra chave ou perfil")
+            db.execute("UPDATE scope SET floor=max(floor,?)", (remote_usage,))
+
+    def reconcile(self, remote_usage: int) -> None:
+        with self.transaction() as db:
+            db.execute("UPDATE scope SET floor=max(floor,?)", (remote_usage,))
+
+    @contextmanager
+    def transaction(self):
+        with closing(sqlite3.connect(self.path, isolation_level=None)) as db:
+            db.execute("PRAGMA synchronous=FULL")
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                yield db
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+            db.execute("COMMIT")
+
+    @staticmethod
+    def totals(db) -> tuple[int, int, int]:
+        baseline, floor = db.execute("SELECT baseline,floor FROM scope").fetchone()
+        spent, reserved = db.execute(
+            "SELECT coalesce(sum(charged),0), "
+            "coalesce(sum(CASE WHEN charged IS NULL THEN reserved ELSE 0 END),0) FROM calls"
+        ).fetchone()
+        return max(baseline + spent, floor), reserved, spent
+
+    def reserve(self, call_id: str, amount: int, *, audit: bool = False) -> None:
+        if type(amount) is not int or not 0 < amount <= TOTAL:
+            raise BudgetError("reserva inválida")
+        with self.transaction() as db:
+            accounted, pending, _ = self.totals(db)
+            limit = TOTAL if audit else TOTAL - AUDIT_RESERVE
+            if db.execute("SELECT 1 FROM calls WHERE id=?", (call_id,)).fetchone():
+                raise BudgetError("chamada já registrada, sem reenvio")
+            if accounted + pending + amount > limit:
+                raise BudgetError("saldo seguro insuficiente")
+            db.execute("INSERT INTO calls VALUES (?,?,NULL)", (call_id, amount))
+
+    def settle(self, call_id: str, amount: int) -> None:
+        with self.transaction() as db:
+            cursor = db.execute(
+                "UPDATE calls SET charged=? WHERE id=? AND charged IS NULL AND ? BETWEEN 0 AND reserved",
+                (amount, call_id, amount),
+            )
+            if cursor.rowcount != 1:
+                # Em caso de incoerência o processo deve encerrar e a reserva é conservada.
+                db.execute("UPDATE scope SET floor=?", (TOTAL,))
+        if cursor.rowcount != 1:
+            raise BudgetError("cobrança diverge da reserva; livro bloqueado")
+
+    def mark_preflight(self, sha256: str) -> None:
+        with self.transaction() as db:
+            db.execute("INSERT OR IGNORE INTO preflight VALUES (?)", (sha256,))
+
+    def preflight_ready(self, sha256: str) -> bool:
+        with self.transaction() as db:
+            return bool(db.execute("SELECT 1 FROM preflight WHERE skill=?", (sha256,)).fetchone())
+
+    def summary(self) -> dict[str, int]:
+        with self.transaction() as db:
+            accounted, pending, settled = self.totals(db)
+            return {
+                "uso_contabilizado_nano_usd": accounted,
+                "reservas_em_aberto_nano_usd": pending,
+                "custo_liquidado_nano_usd": settled,
+            }
+
+
+class FinancialHTTP:
+    """Host e rotas fixas, TLS padrão e segredo recebido por descritor dedicado."""
+
+    def __init__(self, key: str):
+        if not re.fullmatch(r"sk-or-v1-[A-Za-z0-9_-]{20,200}", key):
+            raise BudgetError("formato de credencial inválido")
+        self._key = key
+
+    def __call__(self, path: str, data: dict | None) -> dict:
+        if (path, data is None) not in (("/api/v1/key", True), ("/api/v1/chat/completions", False)):
+            raise InferenceError("rota fora do runtime financeiro")
+        conn = http.client.HTTPSConnection(HOST, timeout=35)
+        try:
+            body = None if data is None else json.dumps(data, ensure_ascii=False).encode()
+            if body is not None and len(body) > MAX_BODY:
+                raise InferenceError("payload acima do limite")
+            conn.request(
+                "GET" if body is None else "POST",
+                path,
+                body,
+                {"Authorization": "Bearer " + self._key, "Content-Type": "application/json"},
+            )
+            response = conn.getresponse()
+            if response.status != 200:
+                raise InferenceError(f"OpenRouter HTTP {response.status}")
+            raw = response.read(1_048_577)
+            if len(raw) > 1_048_576:
+                raise InferenceError("resposta acima do limite")
+            return json.loads(raw)
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            raise InferenceError(type(exc).__name__) from None
+        finally:
+            conn.close()
+
+    def account_usage(self) -> dict[str, int]:
+        account = self("/api/v1/key", None).get("data")
+        if (
+            not isinstance(account, dict)
+            or nanos(account.get("limit")) != TOTAL
+            or account.get("limit_reset") is not None
+            or account.get("is_free_tier") is not False
+            or nanos(account.get("byok_usage", 0))
+        ):
+            raise BudgetError("chave fora do perfil dedicado de US$ 5 sem reset e sem BYOK")
+        remaining = nanos(account.get("limit_remaining"))
+        usage = max(nanos(account.get("usage")), TOTAL - remaining)
+        return {
+            "limite_nano_usd": TOTAL,
+            "uso_remoto_nano_usd": usage,
+            "restante_nano_usd": remaining,
+        }
+
+    def ledger(self, path: Path) -> BudgetLedger:
+        usage = self.account_usage()["uso_remoto_nano_usd"]
+        key_id = hashlib.sha256(("olx-evidencias-v1.1:" + self._key).encode()).hexdigest()
+        return BudgetLedger(path, key_id=key_id, remote_usage=usage)
+
+
+class OpenRouterBackend:
+    """Cada pedido abre histórico próprio. O transporte pode ser simulado sem credencial."""
+
+    def __init__(self, transport, ledger: BudgetLedger, *, audit: bool = False):
+        self._transport, self.ledger, self.audit = transport, ledger, audit
+        self._request = None
+        self._turns: dict[str, int] = {}
+        self.metrics: list[dict] = []
+
+    def reconcile_account(self) -> dict[str, int]:
+        if not isinstance(self._transport, FinancialHTTP):
+            raise InferenceError("reconciliação remota indisponível no transporte simulado")
+        receipt = self._transport.account_usage()
+        self.ledger.reconcile(receipt["uso_remoto_nano_usd"])
+        return receipt
+
+    def begin_request(self, request_id: str) -> None:
+        self._request, self._turns = request_id, {}
+
+    def tool_turn(self, messages: list[dict], *, tools=(), allow_tools: bool = True) -> dict:
+        frozen = profile()
+        data = dict(frozen, messages=messages, response_format={"type": "json_object"})
+        if tools:
+            data.update(tools=list(tools), tool_choice="auto" if allow_tools else "none")
+        return self._complete("investigacao", data)[0]
+
+    def chat(self, system: str, user: str, schema: dict[str, Any]) -> ChatReply:
+        data = dict(
+            profile(),
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+            response_format={"type": "json_object"},
+        )
+        message, usage = self._complete("interpretacao", data)
+        if message.get("tool_calls") or not isinstance(message.get("content"), str):
+            raise InferenceError("JSON de interpretação ausente")
+        return ChatReply(
+            content=message["content"],
+            prompt_tokens=usage["entrada"],
+            output_tokens=usage["saida"],
+            seconds=usage["segundos"],
+        )
+
+    def _complete(self, phase: str, data: dict) -> tuple[dict, dict]:
+        if self._request is None:
+            raise InferenceError("sessão financeira sem pedido")
+        try:
+            wire_bytes = len(json.dumps(data, ensure_ascii=False).encode())
+        except ValueError, TypeError:
+            raise InferenceError("payload inválido") from None
+        if wire_bytes > MAX_BODY:
+            raise InferenceError("payload acima do limite")
+        turn = self._turns.get(phase, 0)
+        self._turns[phase] = turn + 1
+        call_id = hashlib.sha256(f"{self._request}:{phase}:{turn}".encode()).hexdigest()
+        self.ledger.reserve(call_id, worst_case(), audit=self.audit)
+        started = time.perf_counter()
+        try:
+            raw = self._transport("/api/v1/chat/completions", data)
+        except InferenceError as exc:
+            self.metrics.append({"estado": str(exc), "segundos": time.perf_counter() - started})
+            raise
+        try:
+            usage = raw["usage"]
+            charge = nanos(usage["cost"])
+            self.ledger.settle(call_id, charge)
+            metric = {
+                "estado": "respondeu",
+                "entrada": int(usage["prompt_tokens"]),
+                "saida": int(usage["completion_tokens"]),
+                "cache": (usage.get("prompt_tokens_details") or {}).get("cached_tokens"),
+                "raciocinio": (usage.get("completion_tokens_details") or {}).get(
+                    "reasoning_tokens"
+                ),
+                "custo_nano_usd": charge,
+                "segundos": time.perf_counter() - started,
+            }
+            self.metrics.append(metric)
+            if (
+                usage.get("is_byok")
+                or not 0 <= metric["entrada"] <= CONTEXT
+                or not 0 <= metric["saida"] <= OUTPUT
+            ):
+                raise InferenceError("uso retornado incompatível com o perfil congelado")
+            if raw["model"] != MODEL or raw["provider"].casefold() != "deepinfra":
+                raise InferenceError("modelo ou provedor divergente")
+            choice = raw["choices"][0]
+            message = choice["message"]
+            if (
+                choice["finish_reason"] not in ("stop", "tool_calls")
+                or message["role"] != "assistant"
+            ):
+                raise InferenceError("resposta truncada ou inválida")
+        except KeyError, AttributeError, IndexError, TypeError, ValueError:
+            raise InferenceError("resposta ou uso incompatíveis") from None
+        # A mensagem original, incluindo IDs, argumentos e reasoning_details, fica intacta.
+        return message, metric

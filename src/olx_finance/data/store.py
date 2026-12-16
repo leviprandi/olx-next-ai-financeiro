@@ -25,15 +25,15 @@ from olx_finance.contracts.retrieval import (
     SourceState,
 )
 
-from . import fragments
+from . import documentary, fragments
 from . import normalize as norm
 from .catalog import catalog, requester_context
 from .parsers import Record, gap, txt, xml
 from .workbook import excel
 
-SCHEMA_VERSION = 5
-INGESTION_VERSION = "7"
-EXCEPTION_INVENTORY_VERSION = "CONTEXTUAL-1.0"
+SCHEMA_VERSION = 6
+INGESTION_VERSION = "8"
+EXCEPTION_INVENTORY_VERSION = "EVIDENCIAS-1.1"
 MAX_FILE = 96 * 1024 * 1024
 PARSERS = {".xml": xml, ".txt": txt, ".xlsx": excel}
 DIRECTORIES = {"xml": ".xml", "txt": ".txt", "excel": ".xlsx"}
@@ -517,6 +517,17 @@ def inventory_source(db, root, kind, path, extension, encodings):
     if path.suffix.casefold() != extension:
         add_issue(db, IssueKind.SOURCE_UNAVAILABLE, "extensao_inesperada", source=ref)
         return
+    if kind != "catalog":
+        db.execute("SAVEPOINT documento")
+        try:
+            documentary.insert(db, file_id, kind, data, encodings.get(rel))
+        except SOURCE_ERRORS as error:
+            db.execute("ROLLBACK TO documento")
+            add_issue(
+                db, IssueKind.SOURCE_UNAVAILABLE, "documento:" + type(error).__name__, source=ref
+            )
+        finally:
+            db.execute("RELEASE documento")
     db.execute("SAVEPOINT arquivo")
     try:
         if kind == "catalog":
@@ -615,7 +626,7 @@ def build(root: Path, destination: Path, *, encodings: dict[str, str] | None = N
         try:
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA journal_mode=DELETE")
-            db.executescript(SCHEMA)
+            db.executescript(SCHEMA + documentary.SCHEMA)
             with db:
                 for kind, path, extension in paths(root):
                     inventory_source(db, root, kind, path, extension, encodings)
