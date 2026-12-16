@@ -95,7 +95,9 @@ class BatchRunner:
             return
         ledger = self.pipeline.backend.ledger
         for request_id, attempts, cleared in self.store.screening_candidates():
-            ids = request_call_ids(request_id, attempts, first_epoch=cleared)
+            ids = request_call_ids(
+                request_id, attempts, first_epoch=cleared, execution_id=self.store.execution_id
+            )
             if cleared < attempts and ledger.open_reservations(ids):
                 self.store.hold(
                     request_id, "conciliacao", "reserva_em_aberto", "retomada_apos_interrupcao"
@@ -105,10 +107,10 @@ class BatchRunner:
         """Época de chamada = tentativas anteriores: reenvio seguro nunca reutiliza identificador."""
         return max(self.store.attempts(request_id) - 1, 0)
 
-    @staticmethod
-    def _arm(pipeline: AgentPipeline, epoch: int) -> None:
+    def _arm(self, pipeline: AgentPipeline, epoch: int) -> None:
         if isinstance(pipeline.backend, OpenRouterBackend):
             pipeline.backend.epoch = epoch
+            pipeline.backend.execution_id = self.store.execution_id
 
     def _impeded(self, request_id: str, impediment: OperationalImpediment) -> None:
         """Preserva o pedido sem gerar linha de decisão e registra a suspensão, se sistêmica."""

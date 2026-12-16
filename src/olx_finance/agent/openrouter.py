@@ -68,17 +68,28 @@ def fault_kind(status: int) -> str:
     return "indisponivel" if status in (408, 425, 429) or status >= 500 else "rejeitado"
 
 
-def call_id(request_id: str, phase: str, turn: int, epoch: int = 0) -> str:
-    suffix = f":r{epoch}" if epoch else ""
-    return hashlib.sha256(f"{request_id}:{phase}:{turn}{suffix}".encode()).hexdigest()
+def call_id(
+    request_id: str, phase: str, turn: int, epoch: int = 0, *, execution_id: str | None = None
+) -> str:
+    if execution_id is None:
+        suffix = f":r{epoch}" if epoch else ""
+        identity = f"{request_id}:{phase}:{turn}{suffix}"
+    else:
+        identity = json.dumps([execution_id, request_id, phase, turn, epoch], separators=(",", ":"))
+    return hashlib.sha256(identity.encode()).hexdigest()
 
 
 def request_call_ids(
-    request_id: str, attempts: int, turns: int = 8, first_epoch: int = 0
+    request_id: str,
+    attempts: int,
+    turns: int = 8,
+    first_epoch: int = 0,
+    *,
+    execution_id: str | None = None,
 ) -> list[str]:
     """Identificadores de chamada possíveis do pedido nas tentativas (épocas) já iniciadas."""
     return [
-        call_id(request_id, phase, turn, epoch)
+        call_id(request_id, phase, turn, epoch, execution_id=execution_id)
         for epoch in range(first_epoch, max(attempts, 1))
         for phase in ("interpretacao", "investigacao")
         for turn in range(turns)
@@ -363,6 +374,7 @@ class OpenRouterBackend:
         # Fora dele (sonda, preflight, uso direto) vale o contrato original de InferenceError.
         self.supervised = False
         self.epoch = 0
+        self.execution_id: str | None = None
         self._request = None
         self._turns: dict[str, int] = {}
         self.metrics: list[dict] = []
@@ -486,7 +498,7 @@ class OpenRouterBackend:
             raise InferenceError("payload acima do limite")
         turn = self._turns.get(phase, 0)
         self._turns[phase] = turn + 1
-        identifier = call_id(self._request, phase, turn, self.epoch)
+        identifier = call_id(self._request, phase, turn, self.epoch, execution_id=self.execution_id)
         max_output = data["max_tokens"]
         try:
             self.ledger.reserve(identifier, worst_case(max_output), audit=self.audit)

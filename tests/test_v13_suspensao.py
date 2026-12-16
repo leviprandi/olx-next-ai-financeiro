@@ -18,10 +18,13 @@ from olx_finance.agent.impediment import (
 )
 from olx_finance.agent.openrouter import (
     AUDIT_RESERVE,
+    AUTHORIZED_CEILING,
+    NANO,
     TOTAL,
     BudgetLedger,
     OpenRouterBackend,
     ProviderFault,
+    call_id,
     request_call_ids,
 )
 from olx_finance.execution import runner as runner_module
@@ -46,13 +49,14 @@ def make(tmp_path):
 
 
 class Env:
-    def __init__(self, tmp_path, *, remote_usage=0, config=CONFIG):
+    def __init__(self, tmp_path, *, remote_usage=0, config=CONFIG, call_cost="0"):
         self.tmp, self.config = tmp_path, config
         self.store = fixture(tmp_path, include_novel=True)
         self.batch = list(sample(self.store, include_novel=True))
         self.requests = {req.request_id: req for _, req, _, _ in self.batch}
         self.sim = Simulated({req.text: json.dumps(r) for _, req, r, _ in self.batch})
         self.ledger = BudgetLedger(tmp_path / "gasto.db", key_id="sim", remote_usage=remote_usage)
+        self.call_cost = call_cost
         self.behavior = lambda number, payload: None  # None = responde normalmente
         self.sent = []  # (número, texto do último turno)
         self.lock = threading.Lock()
@@ -66,7 +70,9 @@ class Env:
         effect = self.behavior(number, payload)
         if effect is not None:
             raise effect
-        return self.sim(path, payload)
+        response = self.sim(path, payload)
+        response["usage"]["cost"] = self.call_cost
+        return response
 
     def close_all(self):
         for queue in self.queues:
@@ -91,9 +97,75 @@ class Env:
         return queue, runner
 
     def registered(self, request_id, attempts=3):
-        ids = set(request_call_ids(request_id, attempts))
+        execution_id = self.queues[-1].execution_id
+        ids = set(request_call_ids(request_id, attempts, execution_id=execution_id))
         with self.ledger.transaction() as db:
             return {row[0] for row in db.execute("SELECT id FROM calls")} & ids
+
+
+def test_avaliacoes_independentes_do_mesmo_pedido_no_livro_historico(make):
+    env = make(call_cost="0.000001")
+    request_id = min(env.requests)
+    env.requests = {request_id: env.requests[request_id]}
+    historical = call_id(request_id, "interpretacao", 0)
+    env.ledger.reserve(historical, 2_000)
+    env.ledger.settle(historical, 1_500)
+    env.ledger.raise_ceiling(
+        AUTHORIZED_CEILING,
+        evidence="teto sintético conferido",
+        remote_limit=10 * NANO,
+        remote_usage=0,
+    )
+    before = BudgetLedger.inspect(env.ledger.path)
+
+    execution_ids = set()
+    charged_ids = set()
+    for workers, path in ((1, "primeira.db"), (2, "segunda.db")):
+        queue, runner = env.open(workers=workers, db=path)
+        assert runner.run() == {"concluido": 1}
+        assert queue.status()["completo"] and not queue.open_holds()
+        assert queue.execution_id
+        execution_ids.add(queue.execution_id)
+        expected = call_id(request_id, "interpretacao", 0, execution_id=queue.execution_id)
+        assert env.registered(request_id) == {expected}
+        charged_ids.add(expected)
+
+    assert len(execution_ids) == len(charged_ids) == len(env.sent) == 2
+    after = BudgetLedger.inspect(env.ledger.path)
+    assert after["chamadas_registradas"] == 3 and after["chamadas_com_reserva_aberta"] == 0
+    assert after["custo_liquidado_nano_usd"] == 3_500
+    assert after["teto_nano_usd"] == before["teto_nano_usd"] == AUTHORIZED_CEILING
+    assert after["historico_do_teto"] == before["historico_do_teto"]
+    with env.ledger.transaction() as db:
+        assert db.execute(
+            "SELECT reserved,charged FROM calls WHERE id=?", (historical,)
+        ).fetchone() == (
+            2_000,
+            1_500,
+        )
+
+
+def test_retomada_da_mesma_execucao_preserva_identidade_e_cobranca(make):
+    env = make(call_cost="0.000001")
+    request_id, remaining = sorted(env.requests)[:2]
+    env.requests = {key: env.requests[key] for key in (request_id, remaining)}
+    queue, runner = env.open(workers=1)
+    assert runner.run(limit=1) == {"concluido": 1, "pendente": 1}
+    execution_id = queue.execution_id
+    calls = env.registered(request_id)
+    before = BudgetLedger.inspect(env.ledger.path)
+    assert len(calls) == len(env.sent) == 1 and before["custo_liquidado_nano_usd"] == 1_000
+
+    queue, runner = env.open(workers=1)
+    assert queue.execution_id == execution_id and execution_id is not None
+    assert runner.run() == {"concluido": 2}
+    assert queue.attempts(request_id) == 1
+    assert env.registered(request_id) == calls
+    assert len(env.registered(remaining)) == len(env.sent) - 1 > 0
+    after = BudgetLedger.inspect(env.ledger.path)
+    assert after["custo_liquidado_nano_usd"] == 1_000 * len(env.sent)
+    assert runner.run() == {"concluido": 2}
+    assert BudgetLedger.inspect(env.ledger.path) == after
 
 
 def test_orcamento_esgotado_antes_da_inferencia_suspende_sem_csv_tecnico(tmp_path, make):
@@ -243,18 +315,28 @@ def test_suspensao_preserva_concluidos_pendentes_e_exportacao_parcial_e_marcada(
     assert export_csv(queue, set(env.requests), tmp_path / "final.csv") == len(env.requests)
 
 
-def test_triagem_na_retomada_retem_pedido_com_reserva_aberta_de_processo_morto(tmp_path, make):
+@pytest.mark.parametrize("legacy", [False, True])
+def test_triagem_na_retomada_retem_pedido_com_reserva_aberta_de_processo_morto(make, legacy):
     env = make()
     queue, _ = env.open(workers=1)
+    if legacy:
+        # Reproduz o esquema histórico, antes de existir identidade da execução.
+        queue.db.execute("DELETE FROM run_meta WHERE key='execution_id'")
+        queue, _ = env.open(workers=1)
+    execution_id = queue.execution_id
+    assert (execution_id is None) == legacy
     victim = queue.claim()
-    env.ledger.reserve(request_call_ids(victim, 1)[8], 1_000)  # chamada em voo sem liquidação
+    pending = call_id(victim, "investigacao", 0, execution_id=execution_id)
+    env.ledger.reserve(pending, 1_000)  # chamada em voo sem liquidação
     queue.close()
     queue, runner = env.open(workers=1)  # reabrir devolve 'processando' à fila
     with closing(queue):
+        assert queue.execution_id == execution_id
         runner.run()
         assert [h["pedido"] for h in queue.open_holds()] == [victim]
         assert victim not in {r.request_id for r in queue.results()}
-        assert all(not env.registered(victim) - set(request_call_ids(victim, 1)) for _ in [0])
+        assert env.registered(victim) == {pending}
+        assert env.ledger.summary()["reservas_em_aberto_nano_usd"] == 1_000
 
 
 def test_interrupcao_concorrente_preserva_concluidos_e_nao_gera_escalonamento(

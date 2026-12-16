@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 from olx_finance.policy.mode import POLICY_REVISION, resolve_mode
 
@@ -113,9 +114,10 @@ class ExecutionStore:
         with self._tx():
             row = self.db.execute("SELECT value FROM run_meta WHERE key='config'").fetchone()
             if row is None:
+                execution_id = uuid4().hex
                 self.db.execute(
-                    "INSERT INTO run_meta VALUES ('config', ?), ('config_json', ?)",
-                    (digest, json.dumps(config, sort_keys=True, default=str)),
+                    "INSERT INTO run_meta VALUES ('config', ?), ('config_json', ?), ('execution_id', ?)",
+                    (digest, json.dumps(config, sort_keys=True, default=str), execution_id),
                 )
             elif row[0] != digest:
                 if (
@@ -130,6 +132,11 @@ class ExecutionStore:
                         (json.dumps(config, sort_keys=True, default=str), "config_json"),
                     ],
                 )
+            identity = self.db.execute(
+                "SELECT value FROM run_meta WHERE key='execution_id'"
+            ).fetchone()
+            # Um banco histórico precisa continuar localizando as chamadas da fórmula antiga.
+            self.execution_id = identity[0] if identity is not None else None
         self.recover_interrupted()
 
     @contextmanager
