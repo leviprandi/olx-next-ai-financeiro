@@ -1,0 +1,172 @@
+"""Regressões v1.3: coerência por pagamento na contraprova documental e defeitos não materiais."""
+# ruff: noqa: F811
+
+from datetime import date
+
+from olx_finance.contracts.interpretation import Clue
+from olx_finance.contracts.retrieval import CoverageStatus, IssueKind, SourceRef, SourceState
+from olx_finance.contracts.verification import IdentificationStatus
+from olx_finance.data import documentary
+from olx_finance.data.query import Range
+from olx_finance.data.retrieval import Criterion, SQLiteRetrieval
+from tests.p1b.helpers import by_protocol as by_protocol_clue
+from tests.p1b.helpers import (
+    candidate,
+    interpretation,
+    issue,
+    make_request,
+    mention,
+    occurrence,
+    retrieval,
+)
+from tests.p1b.test_verifier import verifier
+from tests.test_finance_data import (  # noqa: F401
+    HEADER,
+    P1,
+    P2,
+    TAX,
+    TAX_OTHER,
+    clue,
+    coverage,
+    dataset,
+    line,
+    search,
+    store,
+)
+from tests.test_pacote2c import rebuilt
+
+S = IdentificationStatus
+ALIEN = "PAG-2026-000777"
+
+
+def group(db, supplier=None, taxes=(), dates=(), amounts=()):
+    return documentary.Targets(
+        frozenset(),
+        frozenset(supplier or ()),
+        frozenset(taxes),
+        frozenset(amounts),
+        frozenset(dates),
+    )
+
+
+def source_ids(store, defects):
+    return {store.origin_path(item.source.file_id) for item in defects if item.source}
+
+
+def test_atributos_de_pagamentos_distintos_nao_formam_relacao(store):
+    # Fornecedor de P1 e data/valor de P2 coexistem em uma linha sem protocolo.
+    payment_one = group(None, {"aurora pixel"}, {TAX}, {date(2026, 9, 8)}, {64010})
+    payment_two = group(None, {"bosque lunar"}, {TAX_OTHER}, {date(2026, 9, 18)}, {15000})
+    pooled = documentary.Targets(
+        frozenset(),
+        payment_one.suppliers | payment_two.suppliers,
+        payment_one.tax_ids | payment_two.tax_ids,
+        payment_one.amounts | payment_two.amounts,
+        payment_one.dates | payment_two.dates,
+    )
+    empty = group(None)
+    with store.read() as db:
+        _, mixed = documentary.collect(db, pooled)
+        _, separated = documentary.collect(db, pooled, groups=(payment_one, payment_two, empty))
+    tabela = "comprovantes/txt/tabela.txt"
+    assert tabela in source_ids(store, mixed)  # comportamento anterior contaminava
+    assert tabela not in source_ids(store, separated)
+
+
+def test_evidencia_de_outro_pagamento_nao_vira_candidato_plausivel(dataset):  # noqa: F811
+    store = rebuilt(
+        dataset,
+        {
+            "comprovantes/txt/outro.txt": HEADER
+            + "\n"
+            + line(ALIEN, amount="-640,10", date="08/09/2026")
+        },
+    )
+    payment_one = group(None, {"aurora pixel"}, {TAX}, {date(2026, 9, 8)}, {64010})
+    supplier_only = Criterion("supplier_name", ("aurora pixel",), (TAX,))
+    day = Criterion("payment_date", (Range(date(2026, 9, 8), date(2026, 9, 8)),))
+    with store.read() as db:
+        pooled = documentary.make_targets(db, (supplier_only,), ())
+        pooled = documentary.Targets(
+            pooled.protocols,
+            pooled.suppliers | payment_one.suppliers,
+            pooled.tax_ids | payment_one.tax_ids,
+            payment_one.amounts,
+            payment_one.dates,
+        )
+        # Só o grupo do pagamento P1 relaciona o fragmento: justifica investigar, não candidatar.
+        request_only = documentary.make_groups(db, (supplier_only,), ())[-1]
+        ids_old, _ = documentary.collect(db, pooled)
+        ids_new, _ = documentary.collect(db, pooled, groups=(payment_one, request_only))
+        coherent = documentary.make_groups(db, (supplier_only, day), ())[-1]
+        ids_request, _ = documentary.collect(
+            db, documentary.make_targets(db, (supplier_only, day), ()), groups=(coherent,)
+        )
+    assert ids_old and not ids_new
+    assert ids_request == ids_old  # pistas do pedido coerentes e consistentes ainda promovem
+
+
+def test_protocolo_pedido_em_fragmento_continua_promovendo(store):
+    request, interpreted = search(clue(Clue.PROTOCOL, P2))
+    result = SQLiteRetrieval(store, document_search=True).retrieve(request, interpreted)
+    assert coverage(result, "documental").status == CoverageStatus.EXECUTED
+
+
+def other_payment():
+    return candidate(
+        "c2",
+        (occurrence("o2", protocol="SYN-2", supplier="forn-b", day=date(2026, 10, 1), cents=999),),
+        protocol="SYN-2",
+    )
+
+
+def fragment(fields, source=None):
+    base = issue("doc-1", IssueKind.UNPARSED_FRAGMENT, "documental", fields)
+    return base.model_copy(
+        update={
+            "source": source
+            or SourceRef(file_id="arquivo-1.xml", position="pos-o2", state=SourceState.QUARANTINED)
+        }
+    )
+
+
+def test_fragmento_nao_material_de_pagamento_alheio_nao_bloqueia():
+    ret = retrieval([candidate(), other_payment()], [fragment(("fornecedor", "valor"))])
+    result = verifier.verify(make_request(), by_protocol_clue(), ret)
+    assert result.status == S.IDENTIFIED and result.proven_boundary
+
+
+def test_fragmento_parcial_com_protocolo_ou_centro_continua_bloqueando():
+    for fields in (("protocolo", "valor"), ("fornecedor", "cost_center")):
+        ret = retrieval([candidate(), other_payment()], [fragment(fields)])
+        result = verifier.verify(make_request(), by_protocol_clue(), ret)
+        assert result.status == S.INCONCLUSIVE_DEFECT and not result.proven_boundary
+
+
+def test_fragmento_sem_origem_identificada_continua_bloqueando():
+    orphan = fragment(
+        ("fornecedor", "valor"),
+        SourceRef(file_id="arquivo-9.xml", position="linha:3", state=SourceState.QUARANTINED),
+    )
+    result = verifier.verify(
+        make_request(), by_protocol_clue(), retrieval([candidate(), other_payment()], [orphan])
+    )
+    assert result.status == S.INCONCLUSIVE_DEFECT
+
+
+def test_conflito_material_continua_bloqueando_mesmo_com_fragmento_alheio():
+    conflict = issue("cf", IssueKind.MATERIAL_CONFLICT, "protocolo:SYN-1", ("amount_cents",))
+    ret = retrieval(
+        [candidate(issue_ids=("cf",)), other_payment()], [conflict, fragment(("valor",))]
+    )
+    result = verifier.verify(make_request(), by_protocol_clue(), ret)
+    assert result.status == S.INCONCLUSIVE_DEFECT and "cf" in result.conflict_ids
+
+
+def test_sem_pistas_suficientes_nao_identifica():
+    result = verifier.verify(
+        make_request(),
+        interpretation(mention(Clue.SUPPLIER, "Aurora Pixel")),
+        retrieval([candidate()]),
+    )
+    assert result.status == S.INSUFFICIENT_INFORMATION

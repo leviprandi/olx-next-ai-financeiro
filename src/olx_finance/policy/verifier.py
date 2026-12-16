@@ -201,6 +201,32 @@ def _dismissible(issue: DataIssue, candidate: PaymentCandidate, via: PaymentOccu
     return True
 
 
+_RELATED_FIELDS = {"fornecedor", "cnpj", "valor", "data"}
+
+
+def _alien_fragment(issue: DataIssue, excluded: list[PaymentCandidate]) -> bool:
+    """Fragmento documental comprovadamente não material (E07).
+
+    A origem é o registro de outro pagamento identificado, já recuperado e incompatível com
+    o pedido. O fragmento coincide apenas em fornecedor, CNPJ, valor ou data: sem protocolo
+    pedido, centro ou conflito. Fragmento sem origem identificada permanece impedimento.
+    """
+    if (
+        issue.kind != IssueKind.UNPARSED_FRAGMENT
+        or issue.scope != "documental"
+        or issue.source is None
+        or not issue.affected_fields
+        or not set(issue.affected_fields) <= _RELATED_FIELDS
+    ):
+        return False
+    key = (issue.source.file_id, issue.source.position)
+    return any(
+        (o.source.file_id, o.source.position) == key and o.source.state != SourceState.QUARANTINED
+        for candidate in excluded
+        for o in candidate.occurrences
+    )
+
+
 _DEFECTS = {
     IssueKind.SOURCE_UNAVAILABLE,
     IssueKind.INVALID_FIELD,
@@ -400,6 +426,10 @@ class DeterministicVerifier:
         # O backend já confrontou o auxiliar com o pedido e com as vias.
         # Ele não vira candidato identificado, mas seu defeito pode impedir a decisão.
         plausible = [candidate for candidate in plausible if candidate.protocol]
+        plausible_ids = {c.candidate_id for c in plausible}
+        excluded = [
+            c for c in retrieval.candidates if c.protocol and c.candidate_id not in plausible_ids
+        ]
         verified_duplicates = {
             source: candidate.protocol
             for candidate in plausible
@@ -429,6 +459,7 @@ class DeterministicVerifier:
             issue
             for issue in retrieval.issues
             if issue.issue_id not in dismissed
+            and not _alien_fragment(issue, excluded)
             and (
                 not (issue.scope or "").startswith("protocolo:")
                 or not clues.protocols

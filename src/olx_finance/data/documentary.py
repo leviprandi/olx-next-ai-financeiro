@@ -249,6 +249,52 @@ def make_targets(db, criteria, candidates):
     return Targets(*(frozenset(items) for items in (protocols, suppliers, taxes, amounts, dates)))
 
 
+def make_groups(db, criteria, candidates):
+    """Grupos coerentes de pistas: um por pagamento recuperado e um do pedido.
+
+    Atributos de pagamentos distintos não se combinam entre si: fornecedor de um e
+    data ou valor de outro não formam relação. O último grupo reúne as pistas do pedido.
+    """
+    aliases = {}
+
+    def names(taxes):
+        found = set()
+        for tax in taxes:
+            if tax not in aliases:
+                aliases[tax] = {
+                    row[0]
+                    for row in db.execute(
+                        "SELECT alias FROM supplier_aliases WHERE supplier_id=?", (tax,)
+                    )
+                }
+            found |= aliases[tax]
+        return found
+
+    groups = []
+    for candidate in candidates:
+        if not candidate.protocol:
+            continue
+        taxes = {v.supplier_id.value for v in candidate.occurrences if v.supplier_id.value}
+        dates = {v.payment_date.value for v in candidate.occurrences if v.payment_date.value}
+        amounts = {
+            v.amount_cents.value for v in candidate.occurrences if v.amount_cents.value is not None
+        }
+        groups.append(
+            Targets(frozenset(), frozenset(names(taxes)), *map(frozenset, (taxes, amounts, dates)))
+        )
+    requested = make_targets(db, criteria, ())
+    groups.append(
+        Targets(
+            frozenset(),
+            frozenset(requested.suppliers | names(requested.tax_ids)),
+            requested.tax_ids,
+            requested.amounts,
+            requested.dates,
+        )
+    )
+    return tuple(groups)
+
+
 def json_list(items):
     return json.dumps(sorted(items))
 
@@ -291,12 +337,14 @@ def expanded_names(targets, fields):
     return {}
 
 
-def collect(db, targets, *, fields=None, already_covered=(), expand=False):
+def collect(db, targets, *, fields=None, already_covered=(), expand=False, groups=None):
     ids, defects = set(), {}
     covered = {(s.file_id, s.position) for s in already_covered if s is not None}
     terms = targets.keys()
     if expand:
         terms.update(expanded_names(targets, fields))
+    group_keys = [group.keys() for group in groups] if groups else [terms]
+    multiword = {key: field for key, field in terms.items() if " " in key}
     for (
         file_id,
         locator,
@@ -312,16 +360,21 @@ def collect(db, targets, *, fields=None, already_covered=(), expand=False):
     ) in lookup(db, targets, fields=fields, expand=expand):
         normalized = " " + text + " "
         by_field = {}
-        for key, field in terms.items():
-            if f" {key} " in normalized:
-                by_field.setdefault(field, set()).add(key)
+        tokens = set(text.split())
+        found = {key for key in terms if " " not in key and key in tokens}
+        found.update(key for key in multiword if f" {key} " in normalized)
+        for key in found:
+            by_field.setdefault(terms[key], set()).add(key)
         matches = set(by_field)
         supplier_hit = bool(matches & {"fornecedor", "cnpj"})
-        financial_hit = bool(matches & {"valor", "data"})
-        strongly_related = "protocolo" in matches or (supplier_hit and financial_hit)
-        if candidate and protocol and strongly_related:
-            ids.add(candidate)
-        if not strongly_related or (file_id, locator) in covered:
+
+        def coherent(keys):
+            fields = {keys[key] for key in found if key in keys}
+            return bool(fields & {"fornecedor", "cnpj"}) and bool(fields & {"valor", "data"})
+
+        protocol_hit = "protocolo" in matches
+        strongly_related = protocol_hit or any(coherent(keys) for keys in group_keys)
+        if not strongly_related:
             continue
         center_token = "x" + re.sub(r"\W", "", center).lower() if center else ""
         observed_centers = {
@@ -329,6 +382,18 @@ def collect(db, targets, *, fields=None, already_covered=(), expand=False):
         }
         unexpected_center = bool(observed_centers - {center_token})
         canonical_amount, sign = amount_keys(cents) if cents is not None else ("", "")
+        own_day = "d" + day.replace("-", "") if day else None
+        consistent = (
+            (cents is None or by_field.get("valor", set()) <= {canonical_amount})
+            and (own_day is None or by_field.get("data", set()) <= {own_day})
+            and (not tax or by_field.get("cnpj", set()) <= {"c" + tax})
+        )
+        # Promoção exige protocolo no fragmento ou coerência com as pistas do pedido; um
+        # grupo de outro pagamento apenas justifica investigar, nunca cria candidato.
+        if candidate and protocol and (protocol_hit or (coherent(group_keys[-1]) and consistent)):
+            ids.add(candidate)
+        if (file_id, locator) in covered:
+            continue
         observed_signs = (
             token
             for token in ("n" + canonical_amount, "p" + canonical_amount)
@@ -379,12 +444,14 @@ def extend(db, request, base, criteria, hydrate):
             targets = None
         else:
             targets = make_targets(db, criteria, base.candidates)
+            groups = make_groups(db, criteria, base.candidates)
             if not targets.keys():
                 status, reason = CoverageStatus.PENDING, "sem_chave_documental"
             else:
                 ids, defects = collect(
                     db,
                     targets,
+                    groups=groups,
                     already_covered=(
                         item.source
                         for item in base.issues
