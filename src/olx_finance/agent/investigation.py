@@ -8,6 +8,7 @@ texto produzido pelo modelo.
 """
 
 import json
+import sqlite3
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -18,6 +19,7 @@ from olx_finance.contracts.interpretation import InterpretedRequest
 from olx_finance.contracts.policy import AuthorizationStatus
 from olx_finance.contracts.request import Request
 from olx_finance.contracts.retrieval import (
+    IssueKind,
     PaymentCandidate,
     RetrievalResult,
 )
@@ -130,6 +132,9 @@ class InvestigationReport:
     prompt_tokens: int = 0
     output_tokens: int = 0
     seconds: float = 0.0
+    failure: str | None = None
+    material_unverified: bool = False
+    turn_details: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -245,6 +250,15 @@ class Investigator:
         by_id = {c.candidate_id: c for c in retrieval.candidates}
         return {i: self.authorizer.authorize(request, by_id[i], retrieval) for i in ids}
 
+    def has_useful_operation(self, request, interpretation, retrieval, identification):
+        if not self.tools_factory or not isinstance(self.backend, OpenRouterBackend):
+            return bool(identification.leads)
+        state = _State(interpretation, retrieval, identification)
+        state.bound_tools = self.tools_factory(request, interpretation, retrieval)
+        self._expose(request, state)
+        clues = extract_clues(interpretation, request.requester.reference_at)
+        return bool(self._native_tools(state, clues))
+
     def run(
         self,
         request: Request,
@@ -323,77 +337,193 @@ class Investigator:
         ]
         visible, issued = set(current["refs"]), set()
         idle = 0
+        reminder = False
+        declared = {}
         metric_start = len(self.backend.metrics)
-        toolset = self._native_tools()
-        for turn in range(self.limits.investigation_turns):
-            allow_tools = (
-                report.attempts < self.limits.tool_attempts
-                and idle < self.limits.max_idle_turns
-                and turn + 1 < self.limits.investigation_turns
-            )
-            message = self.backend.tool_turn(history, tools=toolset, allow_tools=allow_tools)
-            report.turns += 1
-            calls = tool_calls(message)
-            if not calls:
-                conclusion = Conclusion.model_validate_json(message.get("content") or "")
-                conclusion.verify(visible, candidate_refs=state.candidate_refs)
-                if conclusion.estado == "identificado" and (
-                    DOCUMENT_TOOL not in report.tool_calls
-                    or state.identification.status != IdentificationStatus.IDENTIFIED
-                    or (
-                        conclusion.candidato is not None
-                        and state.candidate_refs[conclusion.candidato]
-                        != state.identification.selected_candidate_id
-                    )
+        try:
+            for turn in range(self.limits.investigation_turns - 1):
+                if (
+                    report.attempts >= self.limits.tool_attempts
+                    or idle >= self.limits.max_idle_turns
                 ):
-                    raise InferenceError("hipótese sem sustentação determinística")
-                report.stop_reason = "conclusao_validada"
-                break
-            if (
-                not allow_tools
-                or len(calls) > self.limits.tools_per_turn
-                or len(calls) + report.attempts > self.limits.tool_attempts
-                or any(call.identifier in issued for call in calls)
+                    break
+                tools = self._native_tools(state, clues)
+                if not tools:
+                    break
+                allowed = {tool["function"]["name"]: tool for tool in tools}
+                declared.update(allowed)
+                detail = {
+                    "turno": turn + 1,
+                    "modo": "selecao",
+                    "propostas": 0,
+                    "aceitas": 0,
+                    "rejeitadas": 0,
+                    "executadas": 0,
+                    "progresso": False,
+                }
+                report.turn_details.append(detail)
+                report.turns += 1
+                message = self.backend.tool_turn(history, tools=tools, structured=False)
+                calls = tool_calls(message)
+                detail["propostas"] = len(calls)
+                if not calls:
+                    history.append(message)
+                    if report.attempts:
+                        break
+                    if reminder:
+                        raise InferenceError("oportunidade útil sem consulta")
+                    reminder = True
+                    history.append(
+                        {
+                            "role": "user",
+                            "content": "Há consulta elegível para testar a lacuna. Escolha uma ferramenta "
+                            "útil entre as opções do backend. Conclua só se o retorno já fundamentar a hipótese.",
+                        }
+                    )
+                    continue
+                if (
+                    len(calls) > self.limits.tools_per_turn
+                    or len(calls) + report.attempts > self.limits.tool_attempts
+                    or any(call.identifier in issued for call in calls)
+                ):
+                    detail["rejeitadas"] = len(calls)
+                    raise InferenceError("limite ou IDs de tool calling inválidos")
+                history.append(message)
+                before = self._signature(state.identification)
+                prior_issues = {item.issue_id for item in state.retrieval.issues}
+                prior_candidates = {item.candidate_id for item in state.retrieval.candidates}
+                called, rejected = len(report.tool_calls), report.rejected
+                for call in calls:
+                    issued.add(call.identifier)
+                    report.attempts += 1
+                    if call.name in allowed:
+                        response = self._native_execute(request, clues, state, call, report)
+                    else:
+                        report.rejected += 1
+                        response = {"erro": "operacao_ou_argumento_fora_do_escopo"}
+                    visible.update(response.get("refs", []))
+                    history.append(tool_message(call, response))
+                detail["aceitas"] = len(calls) - (report.rejected - rejected)
+                detail["executadas"] = len(report.tool_calls) - called
+                detail["rejeitadas"] = report.rejected - rejected
+                detail["novas_lacunas"] = len(set(state.identification.gap_ids) - prior_issues)
+                detail["novos_candidatos"] = len(
+                    {item.candidate_id for item in state.retrieval.candidates} - prior_candidates
+                )
+                detail["progresso"] = before != self._signature(state.identification)
+                if detail["progresso"]:
+                    idle = 0
+                    report.progress_turns += 1
+                else:
+                    idle += 1
+            if not report.tool_calls and self._native_tools(state, clues):
+                raise InferenceError("oportunidade útil sem consulta executada")
+
+            detail = {
+                "turno": report.turns + 1,
+                "modo": "conclusao",
+                "propostas": 0,
+                "aceitas": 0,
+                "rejeitadas": 0,
+                "executadas": 0,
+                "progresso": False,
+            }
+            report.turn_details.append(detail)
+            report.turns += 1
+            history.append(
+                {
+                    "role": "user",
+                    "content": "Conclua agora com um único objeto JSON conforme o contrato da Skill.",
+                }
+            )
+            message = self.backend.tool_turn(
+                history, tools=tuple(declared.values()), allow_tools=False, structured=True
+            )
+            if calls := tool_calls(message):
+                detail.update(propostas=len(calls), rejeitadas=len(calls))
+                raise InferenceError("ferramenta na fase de conclusão")
+            conclusion = Conclusion.model_validate_json(message.get("content") or "")
+            conclusion.verify(visible, candidate_refs=state.candidate_refs)
+            if conclusion.estado == "identificado" and (
+                state.identification.status != IdentificationStatus.IDENTIFIED
+                or (
+                    conclusion.candidato is not None
+                    and state.candidate_refs[conclusion.candidato]
+                    != state.identification.selected_candidate_id
+                )
             ):
-                raise InferenceError("limite ou IDs de tool calling inválidos")
-            history.append(message)
-            before = self._signature(state.identification)
-            for call in calls:
-                issued.add(call.identifier)
-                report.attempts += 1
-                response = self._native_execute(request, clues, state, call, report)
-                visible.update(response.get("refs", []))
-                history.append(tool_message(call, response))
-            if before == self._signature(state.identification):
-                idle += 1
-            else:
-                idle = 0
-                report.progress_turns += 1
-        else:
-            raise InferenceError("investigação sem conclusão validada")
-        for metric in self.backend.metrics[metric_start:]:
-            report.prompt_tokens += metric.get("entrada", 0)
-            report.output_tokens += metric.get("saida", 0)
-            report.seconds += metric["segundos"]
+                raise InferenceError("hipótese sem sustentação determinística")
+            report.stop_reason = "conclusao_validada"
+        except (InferenceError, VerificationError, ValueError, RuntimeError, sqlite3.Error) as exc:
+            report.failure = type(exc).__name__
+            report.stop_reason = str(exc) if isinstance(exc, InferenceError) else report.failure
+        finally:
+            for metric in self.backend.metrics[metric_start:]:
+                report.prompt_tokens += metric.get("entrada") or 0
+                report.output_tokens += metric.get("saida") or 0
+                report.seconds += metric["segundos"]
         return state.retrieval, state.identification, report
 
     @staticmethod
-    def _native_tools():
+    def _document_fields(state, clues):
+        if (
+            not state.bound_tools
+            or not state.bound_tools.retrieval.document_search
+            or not any(
+                issue.kind == IssueKind.UNPARSED_FRAGMENT
+                and issue.scope == "documental"
+                and issue.issue_id in state.identification.gap_ids
+                for issue in state.retrieval.issues
+            )
+        ):
+            return ()
+        vias = [
+            via
+            for candidate in state.retrieval.candidates
+            if candidate.protocol
+            for via in candidate.occurrences
+        ]
+        has_tax = bool(clues.tax_ids or any(via.supplier_id.value for via in vias))
+        return tuple(
+            field
+            for field, available in (
+                ("fornecedor", bool(clues.suppliers) or has_tax),
+                ("cnpj", has_tax),
+                (
+                    "valor",
+                    bool(clues.amounts or any(via.amount_cents.value is not None for via in vias)),
+                ),
+                ("data", bool(clues.dates or any(via.payment_date.value for via in vias))),
+            )
+            if available
+        )
+
+    def _native_tools(self, state, clues):
+        descriptions = {
+            ToolName.RESOLVE_SUPPLIER: "Confronta menção literal de fornecedor com cadastro e aliases.",
+            ToolName.SEARCH_PAYMENTS: "Busca candidatos estruturados pelos indícios e referências do pedido.",
+            ToolName.LOOKUP_OCCURRENCES: "Compara ocorrências vinculadas a uma referência de pagamento.",
+            ToolName.LOOKUP_GAPS: "Verifica uma lacuna localizada, inclusive equivalência integral de via XML.",
+        }
         tools = [
             function_tool(
-                name.value,
-                "Execute somente quando listado nas oportunidades e com o escopo do backend.",
-                model.model_json_schema(),
+                op.operation.value,
+                descriptions[op.operation],
+                ARGUMENT_MODELS[op.operation].model_json_schema(),
             )
-            for name, model in ARGUMENT_MODELS.items()
+            for op in self._opportunities(state, clues)
         ]
-        tools.append(
-            function_tool(
-                DOCUMENT_TOOL,
-                "Faça contraprova por OR sem protocolo, dentro do pedido.",
-                DocumentSearchArgs.model_json_schema(),
+        if fields := self._document_fields(state, clues):
+            schema = DocumentSearchArgs.model_json_schema()
+            schema["properties"]["campos"]["items"]["enum"] = list(fields)
+            tools.append(
+                function_tool(
+                    DOCUMENT_TOOL,
+                    "Expande por OR, sem protocolo, só com atributos do pedido e seus candidatos. "
+                    "Retorna sinais de lacuna e referências autorizadas; o backend testa o vínculo.",
+                    schema,
+                )
             )
-        )
         return tuple(tools)
 
     def _native_context(self, request, clues, state, report):
@@ -403,6 +533,7 @@ class Investigator:
         payload.pop("pedido")  # Só literais da interpretação validados pelo backend.
         payload["refs"] = sorted(set().union(*payload["referencias"].values()))
         payload["sinais"] = {
+            "expansao_documental": self._document_fields(state, clues),
             "estado": state.identification.status.value,
             "lacunas": bool(state.identification.gap_ids),
             "conflito": bool(state.identification.conflict_ids),
@@ -411,15 +542,20 @@ class Investigator:
         return payload
 
     def _native_execute(self, request, clues, state, call, report):
+        prior_issues = {item.issue_id for item in state.retrieval.issues}
+        before = self._signature(state.identification)
         try:
             if call.name == DOCUMENT_TOOL:
                 args = DocumentSearchArgs.model_validate_json(call.arguments)
+                if not set(args.campos) <= set(self._document_fields(state, clues)):
+                    raise ValueError("campo documental sem indício")
                 fingerprint = f"{DOCUMENT_TOOL}:{','.join(sorted(set(args.campos)))}"
                 if fingerprint in state.seen:
                     raise ValueError("consulta repetida")
                 state.seen.add(fingerprint)
                 tools = state.bound_tools
                 result = tools.buscar_evidencias(args, tools.context())
+                report.material_unverified = True
                 before = {issue.issue_id for issue in state.retrieval.issues}
                 state.retrieval = merge_retrieval(state.retrieval, result, None)
                 state.identification = self.verifier.verify(
@@ -430,6 +566,7 @@ class Investigator:
                         state.gap_refs[f"g{len(state.gap_refs) + 1}"] = issue.issue_id
                 self._expose(request, state)
                 report.tool_calls.append(DOCUMENT_TOOL)
+                report.material_unverified = False
             else:
                 args = json.loads(call.arguments)
                 if not isinstance(args, dict):
@@ -445,7 +582,12 @@ class Investigator:
         except ValueError, VerificationError, _Defect:
             report.rejected += 1
             return {"erro": "operacao_ou_argumento_fora_do_escopo"}
-        return self._native_context(request, clues, state, report)
+        context = self._native_context(request, clues, state, report)
+        context["verificacao"] = {
+            "mudou_estado_verificado": before != self._signature(state.identification),
+            "novas_lacunas": len(set(state.identification.gap_ids) - prior_issues),
+        }
+        return context
 
     @staticmethod
     def _signature(identification: IdentificationResult):
@@ -616,6 +758,7 @@ class Investigator:
         try:
             result = getattr(tools, name.value)(args, ctx)
             report.tool_calls.append(name.value)
+            report.material_unverified = True
             merged = merge_retrieval(state.retrieval, result, candidate_id)
         except ValueError as error:
             if not state.bound_tools:
@@ -642,6 +785,7 @@ class Investigator:
                     state.supplier_refs[f"h{len(state.supplier_refs) + 1}"] = ref
         state.retrieval, state.identification = merged, identification
         self._expose(request, state)
+        report.material_unverified = False
 
     @staticmethod
     def _bind_scope(state, args, candidate_id):

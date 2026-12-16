@@ -534,3 +534,41 @@ texto bruto. Os resultados simulados não demonstram interpretação real
 desses registros, cobrança, rate limits, latência de rede, vazão real ou
 viabilidade para os 7.800 pedidos. O lote e os dados oficiais permanecem
 fora da execução.
+
+## Missão v1.2 — Intervenção focalizada final
+
+A base preservada é 435c9d95d0b789db32a6203a8f0eac76daef268e.
+A v1.2 reconhece deterministamente a equivalência integral de XML pela
+prova já existente, com registro de cobertura obrigatória. O seletor
+considera somente operações executáveis e registra a fundamentação da
+pergunta anterior. O modelo escolhe consultas nativas em fase sem
+formato imposto e conclui em turno JSON separado. Apenas evidência
+verificada pelo backend altera identificação, conflitos e autorização.
+
+O perfil OpenRouter mantém DeepSeek Flash 1214 via deepinfra/fp8 com
+ZDR, coleta negada e sem fallback. Interpretação tem 1.024 tokens de
+saída e raciocínio baixo. A desativação do raciocínio não tem
+comprovação operacional neste endpoint. Investigação usa esforço baixo
+e teto de 8.192 tokens, incluído na reserva por chamada. Não há retry
+automaticamente faturável. A reserva de entrega incerta permanece no
+livro. O runner usa um coordenador SQLite e limita a execução a quatro
+sessões independentes. O banco de execução v1.2 tem nome próprio para
+preservar o checkpoint v1.1. O livro de gastos é o mesmo.
+
+A referência real v1.1 permanece 26/30 ações corretas, 16,61 pedidos/min
+e zero ferramentas investigativas registradas. As fixtures v1.2 mantêm
+os 30 controles e acrescentam quatro pedidos em dois cenários de
+expansão documental, com gabarito definido antes da execução. O ensaio
+simulado com quatro sessões preservou os 34 IDs e as ações esperadas,
+incluindo pergunta em permissões mistas e segunda via. Esse ensaio
+reproduz os limites, a instrumentação e a retomada. O ganho agentivo e
+a vazão do provedor exigem o recibo autenticado. A suíte offline passou
+com 697 testes antes do congelamento.
+
+Use o Terminal da conta devprojeto e confira o commit da worktree
+isolada v1.2. Reutilize o livro em ~/.local/state/olx-evidencias-v11.
+A CLI continua em evaluation.evidencias_v11. Execute preflight e, se
+passar, sintetico-real. Cada chamada autenticada recebe a chave somente
+pelo descritor 3. Preserve e compartilhe somente os recibos agregados.
+A validação autenticada fica sujeita à privacidade já configurada,
+saldo verificado e auditoria independente antes de liberação.

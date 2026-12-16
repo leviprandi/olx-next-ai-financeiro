@@ -109,8 +109,10 @@ def verified_duplicate_sources(
     verified_ids = {
         ident
         for query in retrieval.coverage
-        if query.query == "investigacao_lacunas"
-        and not query.required
+        if (
+            (query.query == "investigacao_lacunas" and not query.required)
+            or (query.query == "equivalencia_xml" and query.required)
+        )
         and query.status == CoverageStatus.EXECUTED
         for ident in query.issue_ids
     }

@@ -68,6 +68,7 @@ class AuditRecord:
     coverage: list[dict] = field(default_factory=list)
     evidence: dict = field(default_factory=dict)
     mode: str | None = None
+    inference_usage: list[dict] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -116,7 +117,9 @@ class AgentPipeline:
         on_interpreted: Callable[[InterpretedRequest], None] | None = None,
     ) -> Processed:
         started = time.perf_counter()
-        if isinstance(self.backend, OpenRouterBackend):
+        native = isinstance(self.backend, OpenRouterBackend)
+        metric_start = len(self.backend.metrics) if native else 0
+        if native:
             self.backend.begin_request(request.request_id)
         audit = AuditRecord(request.request_id, mode=resolve_mode(self.mode).value)
         decision, facts, clues, retrieval = self._decide(
@@ -133,6 +136,8 @@ class AgentPipeline:
                 },
             )
         row, decision = self._render(decision, facts, clues, retrieval, audit)
+        if native:
+            audit.inference_usage = self.backend.metrics[metric_start:]
         audit.action, audit.reason = decision.action.value, decision.reason.value
         audit.seconds += time.perf_counter() - started
         return Processed(row, decision, audit)
@@ -170,18 +175,14 @@ class AgentPipeline:
             auths = self.investigator.authorizations(
                 request, retrieval, identification.plausible_candidate_ids
             )
-            documentary_gaps = isinstance(self.backend, OpenRouterBackend) and any(
-                item.query == "documental"
-                and set(item.issue_ids).intersection(identification.gap_ids)
-                for item in retrieval.coverage
+            prior = decide(
+                request, interpretation, identification, retrieval, auths, mode=self.mode
             )
-            if (identification.leads or documentary_gaps) and not is_grounded(
-                identification, auths
+            report = None
+            if not is_grounded(identification, auths) and self.investigator.has_useful_operation(
+                request, interpretation, retrieval, identification
             ):
                 audit.path = "investigation"
-                prior = decide(
-                    request, interpretation, identification, retrieval, auths, mode=self.mode
-                )
                 audit.evidence["acao_antes_da_investigacao"] = prior.action.value
                 audit.evidence["motivo_antes_da_investigacao"] = prior.reason.value
                 retrieval, identification, report = self.investigator.run(
@@ -203,9 +204,18 @@ class AgentPipeline:
                 conflicts=identification.conflict_ids,
                 authorizations={key: value.model_dump(mode="json") for key, value in auths.items()},
             )
-            decision = decide(
-                request, interpretation, identification, retrieval, auths, mode=self.mode
+            decision = (
+                prior
+                if report is None
+                else decide(
+                    request, interpretation, identification, retrieval, auths, mode=self.mode
+                )
             )
+            if report and (report.failure or report.material_unverified):
+                if report.material_unverified or decision.action == Action.SEND:
+                    decision = technical_failure(request.request_id)
+                if prior.action != Action.CLARIFY or decision.action != Action.CLARIFY:
+                    audit.failure = report.failure or "evidencia_investigativa_incompleta"
             if self.file_name and decision.references.file:
                 decision = decision.model_copy(
                     update={
@@ -238,6 +248,8 @@ class AgentPipeline:
         audit.evidence["turnos_investigativos"] = report.turns
         audit.evidence["tentativas_investigativas"] = report.attempts
         audit.evidence["tentativas_rejeitadas"] = report.rejected
+        audit.evidence["turnos_nativos"] = report.turn_details
+        audit.evidence["falha_investigativa"] = report.failure
         audit.prompt_tokens += report.prompt_tokens
         audit.output_tokens += report.output_tokens
 

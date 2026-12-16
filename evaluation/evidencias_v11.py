@@ -42,7 +42,9 @@ from tests.test_pacote2c import rebuilt
 
 USER_A = "um@example.test"
 USER_B = "dois@example.test"
-PROBE_ID = "olx-evidencias-v1.1-preflight-ferramenta-forcada-01"
+PROBE_ID = "olx-evidencias-v1.2-preflight-nativo-01"
+P_V12 = "PAG-2026-000612"
+P_V12_B = "PAG-2026-000613"
 P_E06 = "PAG-2026-000601"
 P_E07 = "PAG-2026-000602"
 P_NOVEL = "PAG-2026-000603"
@@ -220,7 +222,7 @@ def reproducible_xlsx(data: bytes) -> bytes:
     return target.getvalue()
 
 
-def fixture(root):
+def fixture(root, *, include_novel=False):
     from tests.test_finance_data import workbook
 
     files = contextual_files(investigation=True)
@@ -230,6 +232,31 @@ def fixture(root):
         line(P_NOVEL, amount="-219,71", date="10/10/2026"),
     )
     files["comprovantes/txt/pagamentos-v11.txt"] = HEADER + "\n" + "\n".join(independent)
+    if include_novel:
+        from tests.test_finance_data import TAX_OTHER
+
+        files["comprovantes/txt/pagamentos-v12.txt"] = (
+            HEADER
+            + "\n"
+            + "\n".join(
+                (
+                    line(P_V12, amount="-133,27", date="06/11/2026"),
+                    line(
+                        P_V12_B,
+                        amount="-287,39",
+                        date="07/11/2026",
+                        tax=TAX_OTHER,
+                        name="Bosque Lunar",
+                    ),
+                )
+            )
+        )
+        files["comprovantes/txt/expansao-v12.txt"] = (
+            "lançamento Aurora Píxel em 17/11/2026 -133,27\n"
+            "outra referência Aurora em 18/11/2026 -133,27\n"
+            "lançamento Bosque Lunar em 17/11/2026 -287,39\n"
+            "outra referência Bosque em 18/11/2026 -287,39\n"
+        )
     files[EVIDENCE_PATHS[0]] = (
         "ajuste fora do layout Aurora Píxel 15/10/2026 -170,15\n"
         "observação Bosque Lunar 19/10/2026 -311,47\n"
@@ -261,7 +288,7 @@ def fixture(root):
     return rebuilt(generated, files)
 
 
-def sample(store):
+def sample(store, *, include_novel=False):
     cases = (
         ("envio-segunda-via", USER_A, Action.SEND, clue(Clue.PROTOCOL, P1)),
         ("envio-fallback", USER_A, Action.SEND, clue(Clue.PROTOCOL, P7)),
@@ -293,6 +320,16 @@ def sample(store):
         ("e07-mesmo-valor-alheio", USER_A, Action.SEND, clue(Clue.PROTOCOL, P_E07)),
         ("potencial-expansao", USER_A, Action.ESCALATE, clue(Clue.PROTOCOL, P_NOVEL)),
     )
+    if include_novel:
+        cases += (
+            ("v12-refutar-correspondencia", USER_A, Action.ESCALATE, clue(Clue.PROTOCOL, P_V12)),
+            (
+                "v12-refutar-segundo-fornecedor",
+                USER_A,
+                Action.ESCALATE,
+                clue(Clue.PROTOCOL, P_V12_B),
+            ),
+        )
     for index, template in enumerate(
         ("Preciso do comprovante {text}.", "Pode me mandar o recibo de {text}, por favor?")
     ):
@@ -318,7 +355,7 @@ def sample(store):
             }
             yield (
                 label,
-                Request(request_id=f"v11-{index}-{label}", text=text, requester=req.requester),
+                Request(request_id=f"olx-v12-{index}-{label}", text=text, requester=req.requester),
                 reading,
                 expected,
             )
@@ -340,11 +377,12 @@ def run(
     live_backend: OpenRouterBackend | None = None,
     *,
     checkpoints: Path | None = None,
+    include_novel: bool = False,
 ) -> dict:
     started = time.perf_counter()
-    store = fixture(root)
+    store = fixture(root, include_novel=include_novel)
     ingestion_s = time.perf_counter() - started
-    batch = list(sample(store))
+    batch = list(sample(store, include_novel=include_novel))
     requests = {req.request_id: req for _, req, _, _ in batch}
     if live_backend is None:
         readings = {req.text: json.dumps(reading) for _, req, reading, _ in batch}
@@ -357,6 +395,8 @@ def run(
     config = {
         "snapshot": store.snapshot(),
         "perfil": profile(),
+        "perfil_investigacao": profile("investigacao"),
+        "concorrencia": 4,
         "skill_sha256": load_skill()[1],
         "indice": VERSION,
         "inventario": EXCEPTION_INVENTORY_VERSION,
@@ -365,11 +405,24 @@ def run(
     }
     pipeline = sqlite_pipeline(store, backend)
     results_path = checkpoints if checkpoints else root / "execucao.db"
+
+    def runner(queue):
+        return BatchRunner(
+            queue,
+            pipeline,
+            requests.__getitem__,
+            workers=4,
+            worker_factory=lambda: sqlite_pipeline(store, backend.independent_session()),
+        )
+
     with closing(ExecutionStore(results_path, config)) as queue:
+        already_done = sum(queue.counts().get(state, 0) for state in ("concluido", "falha"))
         queue.enqueue(requests)
-        BatchRunner(queue, pipeline, requests.__getitem__).run(limit=11)
+        first = runner(queue)
+        first.run(limit=11)
     with closing(ExecutionStore(results_path, config)) as queue:
-        BatchRunner(queue, pipeline, requests.__getitem__).run()
+        second = runner(queue)
+        second.run()
         rows = dict(queue.db.execute("SELECT request_id,audit FROM results"))
         exported = export_csv(queue, set(requests), root / "predicoes-sinteticas.csv")
     elapsed = time.perf_counter() - started
@@ -391,12 +444,23 @@ def run(
             "via": audit["path"],
             "ferramentas": audit["tool_calls"],
             "progresso": audit["evidence"].get("turnos_com_progresso"),
+            "turnos_investigativos": audit["evidence"].get("turnos_nativos", []),
+            "encerramento_investigacao": audit.get("investigation_stop"),
+            "pergunta_antes": audit["evidence"].get("acao_antes_da_investigacao"),
+            "autorizações_permitidas": sum(
+                auth["status"] == "permitida"
+                for auth in audit["evidence"].get("authorizations", {}).values()
+            ),
         }
+    real_usage = [metric for audit in by_id.values() for metric in audit.get("inference_usage", [])]
     return {
         "configuracao": config,
         "pedidos": len(batch),
         "csv": exported,
-        "chamadas": len(backend.metrics),
+        "chamadas": len(real_usage),
+        "concorrencia_configurada": 4,
+        "pico_workers": max(first.peak_workers, second.peak_workers),
+        "retomados_ja_concluidos": already_done,
         "acoes": dict(Counter(item["acao"] for item in cases.values())),
         "vias": dict(Counter(item["via"] for item in cases.values())),
         "falhas": dict(Counter(item["falha"] for item in cases.values() if item["falha"])),
@@ -408,10 +472,10 @@ def run(
         "p50_pedido_s": overall["p50_s"],
         "p95_pedido_s": overall["p95_s"],
         "latencia_por_via": per_path,
-        "pedidos_por_minuto": round(60 * len(batch) / elapsed, 2),
+        "pedidos_por_minuto": round(60 * (len(batch) - already_done) / elapsed, 2),
         "contabilidade": backend.ledger.summary(),
         "casos": cases,
-        "uso_real": backend.metrics if live_backend else None,
+        "uso_real": real_usage if live_backend else None,
     }
 
 
@@ -479,12 +543,15 @@ def main():
                 result = run(
                     Path(current),
                     backend,
-                    checkpoints=dedicated_state() / "execucao-sintetica.db" if backend else None,
+                    checkpoints=dedicated_state() / "execucao-sintetica-v12.db"
+                    if backend
+                    else None,
+                    include_novel=True,
                 )
             if backend:
                 result["conta_openrouter"] = backend.reconcile_account()
                 result["contabilidade"] = backend.ledger.summary()
-    except (OSError, InferenceError, ValueError, sqlite3.Error) as exc:
+    except (OSError, InferenceError, ValueError, sqlite3.Error, KeyboardInterrupt) as exc:
         reason = str(exc) if isinstance(exc, InferenceError) else type(exc).__name__
         failure = {"estado": "bloqueado", "motivo": reason}
         if probe_mode:

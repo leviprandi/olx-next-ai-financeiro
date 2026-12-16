@@ -693,6 +693,29 @@ class SQLiteRetrieval:
         operation("lacunas", observable_defects, relevant, gap_query=True)
         candidates, related = hydrate(db, selected, gaps)
         issues.update((item.issue_id, item) for item in related)
+        if document_search:
+            started = time.perf_counter_ns()
+            try:
+                proofs = tuple(
+                    proof
+                    for item in tuple(issues.values())
+                    if (proof := verify_xml_duplicate(db, item, investigate=True))
+                    and proof.kind == IssueKind.VERIFIED_DUPLICATE
+                )
+                record("equivalencia_xml", defects=proofs, started=started)
+            except sqlite3.Error:
+                record(
+                    "equivalencia_xml",
+                    status=CoverageStatus.FAILED,
+                    reason="erro_sqlite",
+                    defects=(
+                        DataIssue(
+                            issue_id=opaque("is", request.request_id, snapshot, "equivalencia_xml"),
+                            kind=IssueKind.LOOKUP_FAILURE,
+                        ),
+                    ),
+                    started=started,
+                )
         result = RetrievalResult(
             request_id=request.request_id,
             snapshot=snapshot,

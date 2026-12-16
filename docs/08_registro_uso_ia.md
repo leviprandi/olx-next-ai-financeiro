@@ -207,3 +207,16 @@ da execução do Codex. Nenhuma inferência foi feita no OpenRouter e o
 gasto efetivo foi US$ 0,00. O candidato permanece responsável por
 executar e compartilhar apenas o recibo sintético agregado.
 [Reprodução, métricas e pendências](06_experimentos.md#retomada-com-orçamento-simulado-e-execução-autenticada-separada)
+
+### 16/12/2026 — Intervenção focalizada v1.2
+
+O candidato autorizou uma janela delimitada para corrigir bloqueios
+observados na v1.1, preservar o livro global de US$ 5 com a reserva de
+auditoria e validar em DEV sintético. Codex trabalhou a partir de
+435c9d95d0b789db32a6203a8f0eac76daef268e, em worktree isolada, com
+consultas públicas às referências de protocolo. O desenvolvimento e
+as regressões usaram transporte simulado, sem leitura da credencial.
+O candidato executa o runtime autenticado no Terminal DEV. Ensaios
+autenticados e opinião independente são registrados pelos respectivos
+recibos agregados, sem publicar dados, prompts ou raciocínio bruto.
+[Experimentos e escopo](06_experimentos.md#missão-v12--intervenção-focalizada-final)

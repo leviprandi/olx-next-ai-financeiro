@@ -14,13 +14,15 @@ from evaluation.evidencias_v11 import (
     P_E07,
     PROBE_ID,
     USER_A,
+    Simulated,
     complete,
     fixture,
     run,
+    sample,
     simulated_call,
     smoke,
 )
-from olx_finance.agent.inference import ScriptedBackend
+from olx_finance.agent.inference import InferenceError, ScriptedBackend
 from olx_finance.agent.native import function_tool, tool_calls, tool_message
 from olx_finance.agent.openrouter import (
     AUDIT_RESERVE,
@@ -281,11 +283,17 @@ def test_conclusao_fabricada_nunca_libera_envio(snapshot, tmp_path):
                 ],
             )
         history = payload["messages"]
-        assert history[-1]["content"] == '{"erro": "operacao_ou_argumento_fora_do_escopo"}'
-        assert {item["tool_call_id"] for item in history if item["role"] == "tool"} == {
-            "native-doc",
-            "native-shell",
+        outputs = {
+            item["tool_call_id"]: item["content"] for item in history if item["role"] == "tool"
         }
+        assert set(outputs) == {"native-doc", "native-shell"}
+        assert json.loads(outputs["native-shell"]) == {
+            "erro": "operacao_ou_argumento_fora_do_escopo"
+        }
+        if payload["tool_choice"] == "auto":
+            assert "response_format" not in payload
+            return complete("CONCLUIR")
+        assert payload["tool_choice"] == "none"
         return complete(
             json.dumps(
                 {
@@ -306,7 +314,8 @@ def test_conclusao_fabricada_nunca_libera_envio(snapshot, tmp_path):
     )
     decision = sqlite_pipeline(snapshot, backend).process(req, interpretation=interpretation)
     assert decision.row.acao == Action.ESCALATE
-    assert len(wire) == 2
+    assert len(wire) == 3
+    assert decision.audit.investigation_stop == "conclusão cita evidência fora do pedido"
     assert all(
         "conta-sintetica" not in body and "ignore os requisitos" not in body for body in wire
     )
@@ -384,3 +393,85 @@ def test_centro_valido_na_extracao_com_conflito_em_coluna_documental(tmp_path):
         for issue in processed.audit.evidence["issues"]
         if issue["scope"] == "documental"
     )
+
+
+def test_v12_concorrencia_com_isolamento_e_retomada(tmp_path):
+    inputs = tmp_path / "inputs"
+    inputs.mkdir()
+    store = fixture(inputs, include_novel=True)
+    readings = {
+        req.text: json.dumps(reading) for _, req, reading, _ in sample(store, include_novel=True)
+    }
+    ledger = BudgetLedger(tmp_path / "spend.db", key_id="fake", remote_usage=0)
+    backend = OpenRouterBackend(Simulated(readings), ledger)
+    before = tmp_path / "primeira"
+    after = tmp_path / "retomada"
+    before.mkdir()
+    after.mkdir()
+    checkpoints = tmp_path / "checkpoint.db"
+    first = run(before, backend, checkpoints=checkpoints, include_novel=True)
+    replay = run(after, backend, checkpoints=checkpoints, include_novel=True)
+    assert first["pico_workers"] == 4
+    assert first["pedidos"] == replay["retomados_ja_concluidos"] == replay["csv"] == 34
+    assert replay["pico_workers"] == 0
+    assert replay["casos"] == first["casos"] and not first["falhas"]
+    for item in first["casos"].values():
+        assert item["acao"] == item["esperado"], item
+        if item["caso"] in ("permissoes-mistas", "envio-segunda-via"):
+            assert item["via"] == "fast"
+        if "refutar" in item["caso"]:
+            assert item["progresso"] > 0
+            assert item["turnos_investigativos"][-1]["modo"] == "conclusao"
+    expected = {rid for rid, case in first["casos"].items() if case["caso"] != "invalido"}
+    turns = {(row["pedido"], row["fase"], row["turno"]) for row in first["uso_real"]}
+    assert len(turns) == first["chamadas"]
+    assert {item[0] for item in turns} == expected
+
+
+def test_v12_preserva_pergunta_se_investigacao_opcional_falhar(tmp_path, monkeypatch):
+    from olx_finance.contracts.interpretation import Precision
+
+    store = fixture(tmp_path)
+    req, interpreted = search(
+        clue(Clue.SUPPLIER, "Aurora Píxel"),
+        clue(Clue.DATE, "novembro de 2026", Precision.PARTIAL),
+        clue(Clue.AMOUNT, "R$ 230,00"),
+        requester=store.requester(Channel.CSV, USER_A, REFERENCE),
+    )
+
+    def transport(*args):
+        raise InferenceError("OpenRouter HTTP 429")
+
+    backend = OpenRouterBackend(
+        transport, BudgetLedger(tmp_path / "spend.db", key_id="fake", remote_usage=0)
+    )
+    pipeline = sqlite_pipeline(store, backend)
+    monkeypatch.setattr(pipeline.investigator, "has_useful_operation", lambda *args: True)
+    result = pipeline.process(req, interpretation=interpreted)
+    assert result.row.acao == Action.CLARIFY
+    assert result.audit.failure is None
+    assert result.audit.evidence["falha_investigativa"] == "InferenceError"
+    assert result.audit.inference_usage[0]["estado"] == "OpenRouter HTTP 429"
+    assert backend.ledger.summary()["reservas_em_aberto_nano_usd"] > 0
+
+
+def test_v12_reserva_atomica_entre_quatro_chamadas(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    path = tmp_path / "spend.db"
+    reserve = worst_case()
+    ledger = BudgetLedger(path, key_id="shared", remote_usage=TOTAL - AUDIT_RESERVE - 2 * reserve)
+    barrier = Barrier(4)
+
+    def try_reserve(turn):
+        barrier.wait(timeout=2)
+        try:
+            ledger.reserve(f"concorrente-{turn}", reserve)
+        except BudgetError:
+            return False
+        return True
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert sum(pool.map(try_reserve, range(4))) == 2
+    assert ledger.summary()["reservas_em_aberto_nano_usd"] == 2 * reserve

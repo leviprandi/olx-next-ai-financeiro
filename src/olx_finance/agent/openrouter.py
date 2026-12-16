@@ -18,6 +18,8 @@ ENDPOINT = "deepinfra/fp8"
 HOST = "openrouter.ai"
 CONTEXT = 1_048_576
 OUTPUT = 1_024
+INVESTIGATION_OUTPUT = 8_192
+REQUEST_DEADLINE_S = 110
 # Preço cheio (sem a promoção de 51%), em USD/milhão de tokens.
 INPUT_CAP = Decimal("0.20")
 OUTPUT_CAP = Decimal("0.60")
@@ -43,12 +45,12 @@ def nanos(value: Any) -> int:
 
 def worst_case(max_output: int = OUTPUT) -> int:
     """Tarifa cheia, sem cache, todo o contexto e toda a saída, incluindo raciocínio."""
-    if type(max_output) is not int or not 1 <= max_output <= OUTPUT:
+    if type(max_output) is not int or not 1 <= max_output <= INVESTIGATION_OUTPUT:
         raise BudgetError("limite de saída inválido")
     return nanos((CONTEXT * INPUT_CAP + max_output * OUTPUT_CAP) / 1_000_000)
 
 
-def profile() -> dict:
+def profile(phase: str = "interpretacao") -> dict:
     return {
         "model": MODEL,
         "provider": {
@@ -65,7 +67,7 @@ def profile() -> dict:
         },
         "temperature": 0,
         "reasoning": {"effort": "low"},
-        "max_tokens": OUTPUT,
+        "max_tokens": INVESTIGATION_OUTPUT if phase == "investigacao" else OUTPUT,
         "stream": False,
     }
 
@@ -228,6 +230,11 @@ class OpenRouterBackend:
         self._request = None
         self._turns: dict[str, int] = {}
         self.metrics: list[dict] = []
+        self._deadline = 0.0
+        self.cancelled = lambda: False
+
+    def independent_session(self):
+        return OpenRouterBackend(self._transport, self.ledger, audit=self.audit)
 
     def reconcile_account(self) -> dict[str, int]:
         if not isinstance(self._transport, FinancialHTTP):
@@ -238,10 +245,19 @@ class OpenRouterBackend:
 
     def begin_request(self, request_id: str) -> None:
         self._request, self._turns = request_id, {}
+        self._deadline = time.monotonic() + REQUEST_DEADLINE_S
 
-    def tool_turn(self, messages: list[dict], *, tools=(), allow_tools: bool = True) -> dict:
-        frozen = profile()
-        data = dict(frozen, messages=messages, response_format={"type": "json_object"})
+    def tool_turn(
+        self,
+        messages: list[dict],
+        *,
+        tools=(),
+        allow_tools: bool = True,
+        structured: bool = True,
+    ) -> dict:
+        data = dict(profile("investigacao"), messages=messages)
+        if structured:
+            data["response_format"] = {"type": "json_object"}
         if tools:
             data.update(tools=list(tools), tool_choice="auto" if allow_tools else "none")
         return self._complete("investigacao", data)[0]
@@ -277,6 +293,8 @@ class OpenRouterBackend:
     def _complete(self, phase: str, data: dict, *, probe: bool = False) -> tuple[dict, dict]:
         if self._request is None:
             raise InferenceError("sessão financeira sem pedido")
+        if self.cancelled() or time.monotonic() >= self._deadline:
+            raise InferenceError("limite acumulado de tempo do pedido")
         try:
             wire_bytes = len(json.dumps(data, ensure_ascii=False).encode())
         except ValueError, TypeError:
@@ -286,48 +304,62 @@ class OpenRouterBackend:
         turn = self._turns.get(phase, 0)
         self._turns[phase] = turn + 1
         call_id = hashlib.sha256(f"{self._request}:{phase}:{turn}".encode()).hexdigest()
-        self.ledger.reserve(call_id, worst_case(), audit=self.audit)
+        max_output = data["max_tokens"]
+        self.ledger.reserve(call_id, worst_case(max_output), audit=self.audit)
         started = time.perf_counter()
+        envelope = {
+            "fase": phase,
+            "turno": turn + 1,
+            "pedido": self._request,
+            "limite_saida": max_output,
+        }
         try:
             raw = self._transport("/api/v1/chat/completions", data)
         except InferenceError as exc:
-            self.metrics.append({"estado": str(exc), "segundos": time.perf_counter() - started})
-            raise
-        if probe:
-            # Já houve resposta de rede. Preserve o uso mesmo que a cobrança ou resposta falhe.
-            usage = raw.get("usage") if isinstance(raw, dict) else None
-            usage = usage if isinstance(usage, dict) else {}
-            prompt_details = usage.get("prompt_tokens_details")
-            output_details = usage.get("completion_tokens_details")
-            cache = (
-                prompt_details.get("cached_tokens") if isinstance(prompt_details, dict) else None
-            )
-            reasoning = (
-                output_details.get("reasoning_tokens") if isinstance(output_details, dict) else None
-            )
-            partial = {
-                "entrada": usage.get("prompt_tokens"),
-                "saida": usage.get("completion_tokens"),
-                "cache": cache,
-                "raciocinio": reasoning,
-            }
             self.metrics.append(
-                {
-                    "estado": "resposta_em_validacao",
-                    **{
-                        key: value if type(value) is int and value >= 0 else None
-                        for key, value in partial.items()
-                    },
-                    "custo_nano_usd": None,
-                    "segundos": time.perf_counter() - started,
-                }
+                {**envelope, "estado": str(exc), "segundos": time.perf_counter() - started}
             )
+            raise
+        # Preserve apenas contadores, mesmo se a cobrança ou a resposta forem rejeitadas.
+        usage = raw.get("usage") if isinstance(raw, dict) else None
+        usage = usage if isinstance(usage, dict) else {}
+        prompt_details = usage.get("prompt_tokens_details")
+        output_details = usage.get("completion_tokens_details")
+        partial = {
+            "entrada": usage.get("prompt_tokens"),
+            "saida": usage.get("completion_tokens"),
+            "cache": prompt_details.get("cached_tokens")
+            if isinstance(prompt_details, dict)
+            else None,
+            "raciocinio": output_details.get("reasoning_tokens")
+            if isinstance(output_details, dict)
+            else None,
+        }
+        self.metrics.append(
+            {
+                **envelope,
+                "estado": "resposta_em_validacao",
+                **{
+                    key: value if type(value) is int and value >= 0 else None
+                    for key, value in partial.items()
+                },
+                "custo_nano_usd": None,
+                "segundos": time.perf_counter() - started,
+            }
+        )
         try:
             usage = raw["usage"]
             charge = nanos(usage.get("cost") if probe else usage["cost"])
             self.ledger.settle(call_id, charge)
+            choices = raw.get("choices")
+            choice = choices[0] if isinstance(choices, list) and choices else None
+            finish = choice.get("finish_reason") if isinstance(choice, dict) else None
             metric = {
+                **envelope,
                 "estado": "respondeu",
+                "finish_reason": finish
+                if finish in ("stop", "tool_calls", "length", "error", "content_filter")
+                else "outro",
                 "entrada": int(usage["prompt_tokens"]),
                 "saida": int(usage["completion_tokens"]),
                 "cache": (usage.get("prompt_tokens_details") or {}).get("cached_tokens"),
@@ -337,25 +369,22 @@ class OpenRouterBackend:
                 "custo_nano_usd": charge,
                 "segundos": time.perf_counter() - started,
             }
-            if probe:
-                self.metrics[-1] = metric
-            else:
-                self.metrics.append(metric)
+            self.metrics[-1] = metric
             if (
                 usage.get("is_byok")
                 or not 0 <= metric["entrada"] <= CONTEXT
-                or not 0 <= metric["saida"] <= OUTPUT
+                or not 0 <= metric["saida"] <= max_output
             ):
                 raise InferenceError("uso retornado incompatível com o perfil congelado")
             if raw["model"] != MODEL or raw["provider"].casefold() != "deepinfra":
                 raise InferenceError("modelo ou provedor divergente")
-            choice = raw["choices"][0]
+            if finish == "length":
+                raise InferenceError("limite de geração atingido")
             message = choice["message"]
-            if (
-                choice["finish_reason"] not in ("stop", "tool_calls")
-                or message["role"] != "assistant"
-            ):
-                raise InferenceError("resposta truncada ou inválida")
+            if finish not in ("stop", "tool_calls") or message["role"] != "assistant":
+                raise InferenceError("resposta inválida")
+            calls = message.get("tool_calls")
+            metric["chamadas_nativas"] = len(calls) if isinstance(calls, list) else 0
         except KeyError, AttributeError, IndexError, TypeError, ValueError:
             raise InferenceError("resposta ou uso incompatíveis") from None
         # A mensagem original, incluindo IDs, argumentos e reasoning_details, fica intacta.
