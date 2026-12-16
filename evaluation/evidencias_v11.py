@@ -7,6 +7,7 @@ import os
 import pwd
 import re
 import secrets
+import sqlite3
 import stat
 import time
 from collections import Counter
@@ -41,7 +42,7 @@ from tests.test_pacote2c import rebuilt
 
 USER_A = "um@example.test"
 USER_B = "dois@example.test"
-PROBE_ID = "olx-evidencias-v1.1-preflight"
+PROBE_ID = "olx-evidencias-v1.1-preflight-ferramenta-forcada-01"
 P_E06 = "PAG-2026-000601"
 P_E07 = "PAG-2026-000602"
 P_NOVEL = "PAG-2026-000603"
@@ -74,77 +75,81 @@ def simulated_call(identifier, name, args):
     }
 
 
+def probe_receipt(backend: OpenRouterBackend | None, *, audit: bool) -> dict:
+    metrics = backend.metrics if backend else []
+    try:
+        ledger = backend.ledger.summary() if backend else None
+    except sqlite3.Error:
+        ledger = None
+    return {
+        "tentativa_id": PROBE_ID + ("-auditoria" if audit else ""),
+        "modelo": MODEL,
+        "provedor": "DeepInfra",
+        "endpoint_fixo": profile()["provider"]["only"][0],
+        "chamadas": len(metrics),
+        "contabilidade": ledger,
+        "metricas_agregadas": metrics,
+    }
+
+
 def smoke(backend: OpenRouterBackend) -> dict:
-    """Valida o eco de um nonce criado pelo backend só após chamadas de ferramenta."""
+    """Valida uma chamada nativa e o eco exato de um nonce gerado pelo backend."""
     backend.begin_request(PROBE_ID + ("-auditoria" if backend.audit else ""))
-    tools = tuple(
-        function_tool(
-            name,
-            "Fornece uma parte independente da resposta sintética.",
-            {"type": "object", "properties": {}, "additionalProperties": False},
-        )
-        for name in ("consultar_codigo", "consultar_controle")
+    name = "consultar_codigo"
+    tool = function_tool(
+        name,
+        "Fornece os códigos sintéticos que devem ser devolvidos exatamente.",
+        {"type": "object", "properties": {}, "additionalProperties": False},
     )
     history = [
         {
             "role": "system",
             "content": (
-                "Ensaio sintético. Chame consultar_codigo e consultar_controle com {}, em paralelo "
-                "quando possível. Depois use os resultados e devolva JSON com a chave 'codigos' "
-                "contendo apenas a lista dos códigos retornados pelas ferramentas, sem inventar nada."
+                "Ensaio sintético. No primeiro turno, chame consultar_codigo com {}. "
+                "Quando receber o resultado da ferramenta, devolva-o integralmente, "
+                "sem mudar seus campos ou valores e sem acrescentar texto."
             ),
         },
         {"role": "user", "content": "Execute a sonda de continuação com ferramenta."},
     ]
-    tokens, identifiers, names = [], set(), set()
-    continued, reasoning = False, False
-    for turn in range(3):
-        message = backend.tool_turn(history, tools=tools, allow_tools=turn < 2 and len(tokens) < 2)
-        calls = tool_calls(message)
-        if not calls:
-            try:
-                final = json.loads(message["content"])
-            except KeyError, TypeError, ValueError:
-                raise InferenceError("sonda: conclusão JSON inválida") from None
-            if (
-                not isinstance(final, dict)
-                or set(final) != {"codigos"}
-                or not tokens
-                or not isinstance(final["codigos"], list)
-                or any(not isinstance(item, str) for item in final["codigos"])
-                or sorted(final["codigos"]) != sorted(tokens)
-            ):
-                raise InferenceError("sonda: conteúdo da ferramenta não foi reproduzido")
-            return {
-                "modelo": MODEL,
-                "provedor": "DeepInfra",
-                "endpoint_fixo": profile()["provider"]["only"][0],
-                "ferramentas_nativas": len(tokens),
-                "turno_com_multiplas": continued,
-                "reasoning_details_reenviado": reasoning,
-                "chamadas": len(backend.metrics),
-                "contabilidade": backend.ledger.summary(),
-                "metricas_agregadas": backend.metrics,
-            }
-        if turn == 2 or len(calls) + len(tokens) > 2:
-            raise InferenceError("sonda: chamadas fora do orçamento de teste")
-        history.append(message)
-        reasoning |= bool(message.get("reasoning_details"))
-        continued |= len(calls) == 2
-        for call in calls:
-            if (
-                call.identifier in identifiers
-                or call.name in names
-                or call.name not in ("consultar_codigo", "consultar_controle")
-                or json.loads(call.arguments) != {}
-            ):
-                raise InferenceError("sonda: ferramenta desconhecida ou repetida")
-            identifiers.add(call.identifier)
-            names.add(call.name)
-            nonce = secrets.token_hex(6)
-            tokens.append(nonce)
-            history.append(tool_message(call, {"codigo": nonce}))
-    raise InferenceError("sonda: continuação não concluída")
+    first = backend.probe_turn(history, tool=tool)
+    try:
+        calls = tool_calls(first)
+        if len(calls) > 1 or (
+            calls and (calls[0].name != name or json.loads(calls[0].arguments) != {})
+        ):
+            raise ValueError
+    except InferenceError, ValueError:
+        raise InferenceError("sonda: chamada de ferramenta inválida no primeiro turno") from None
+    if not calls:
+        raise InferenceError("sonda: ferramenta ausente no primeiro turno")
+
+    expected = {"codigos": [secrets.token_hex(6)]}
+    history += [first, tool_message(calls[0], expected)]
+    second = backend.probe_turn(history, tool=tool, final=True)
+    if second.get("tool_calls"):
+        raise InferenceError("sonda: ferramenta inesperada no segundo turno")
+    try:
+        final = json.loads(second["content"])
+    except KeyError, TypeError, ValueError:
+        raise InferenceError("sonda: conclusão JSON inválida") from None
+    if (
+        not isinstance(final, dict)
+        or final.keys() != expected.keys()
+        or not isinstance(final["codigos"], list)
+        or len(final["codigos"]) != 1
+        or not isinstance(final["codigos"][0], str)
+    ):
+        raise InferenceError("sonda: formato da conclusão incompatível")
+    if final != expected:
+        raise InferenceError("sonda: nonce devolvido diverge")
+    return {
+        **probe_receipt(backend, audit=backend.audit),
+        "estado": "ok",
+        "ferramentas_nativas": 1,
+        "turno_com_multiplas": False,
+        "reasoning_details_reenviado": bool(first.get("reasoning_details")),
+    }
 
 
 class Simulated:
@@ -455,8 +460,10 @@ def main():
     args = parser.parse_args()
     if args.modo != "simulado" and not args.privacidade_confirmada:
         parser.error("a etapa autenticada exige conferência das configurações da conta")
+    probe_mode = args.modo in ("preflight", "preflight-auditoria")
+    backend = None
     try:
-        if args.modo in ("preflight", "preflight-auditoria"):
+        if probe_mode:
             audit = args.modo == "preflight-auditoria"
             backend = authenticated(audit=audit)
             if audit and not backend.ledger.preflight_ready(load_skill()[1]):
@@ -477,9 +484,12 @@ def main():
             if backend:
                 result["conta_openrouter"] = backend.reconcile_account()
                 result["contabilidade"] = backend.ledger.summary()
-    except (OSError, InferenceError, ValueError) as exc:
+    except (OSError, InferenceError, ValueError, sqlite3.Error) as exc:
         reason = str(exc) if isinstance(exc, InferenceError) else type(exc).__name__
-        print(json.dumps({"estado": "bloqueado", "motivo": reason}))
+        failure = {"estado": "bloqueado", "motivo": reason}
+        if probe_mode:
+            failure.update(probe_receipt(backend, audit=args.modo == "preflight-auditoria"))
+        print(json.dumps(failure, ensure_ascii=False))
         raise SystemExit(1) from None
     print(json.dumps(result, ensure_ascii=False, indent=2))
 

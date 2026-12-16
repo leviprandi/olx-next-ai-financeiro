@@ -246,6 +246,18 @@ class OpenRouterBackend:
             data.update(tools=list(tools), tool_choice="auto" if allow_tools else "none")
         return self._complete("investigacao", data)[0]
 
+    def probe_turn(self, messages: list[dict], *, tool: dict, final: bool = False) -> dict:
+        """A sonda exige uma ferramenta e reserva o modo JSON para a conclusão."""
+        data = dict(profile(), messages=messages, tools=[tool])
+        if final:
+            data.update(tool_choice="none", response_format={"type": "json_object"})
+        else:
+            data["tool_choice"] = {
+                "type": "function",
+                "function": {"name": tool["function"]["name"]},
+            }
+        return self._complete("investigacao", data, probe=True)[0]
+
     def chat(self, system: str, user: str, schema: dict[str, Any]) -> ChatReply:
         data = dict(
             profile(),
@@ -262,7 +274,7 @@ class OpenRouterBackend:
             seconds=usage["segundos"],
         )
 
-    def _complete(self, phase: str, data: dict) -> tuple[dict, dict]:
+    def _complete(self, phase: str, data: dict, *, probe: bool = False) -> tuple[dict, dict]:
         if self._request is None:
             raise InferenceError("sessão financeira sem pedido")
         try:
@@ -281,9 +293,38 @@ class OpenRouterBackend:
         except InferenceError as exc:
             self.metrics.append({"estado": str(exc), "segundos": time.perf_counter() - started})
             raise
+        if probe:
+            # Já houve resposta de rede. Preserve o uso mesmo que a cobrança ou resposta falhe.
+            usage = raw.get("usage") if isinstance(raw, dict) else None
+            usage = usage if isinstance(usage, dict) else {}
+            prompt_details = usage.get("prompt_tokens_details")
+            output_details = usage.get("completion_tokens_details")
+            cache = (
+                prompt_details.get("cached_tokens") if isinstance(prompt_details, dict) else None
+            )
+            reasoning = (
+                output_details.get("reasoning_tokens") if isinstance(output_details, dict) else None
+            )
+            partial = {
+                "entrada": usage.get("prompt_tokens"),
+                "saida": usage.get("completion_tokens"),
+                "cache": cache,
+                "raciocinio": reasoning,
+            }
+            self.metrics.append(
+                {
+                    "estado": "resposta_em_validacao",
+                    **{
+                        key: value if type(value) is int and value >= 0 else None
+                        for key, value in partial.items()
+                    },
+                    "custo_nano_usd": None,
+                    "segundos": time.perf_counter() - started,
+                }
+            )
         try:
             usage = raw["usage"]
-            charge = nanos(usage["cost"])
+            charge = nanos(usage.get("cost") if probe else usage["cost"])
             self.ledger.settle(call_id, charge)
             metric = {
                 "estado": "respondeu",
@@ -296,7 +337,10 @@ class OpenRouterBackend:
                 "custo_nano_usd": charge,
                 "segundos": time.perf_counter() - started,
             }
-            self.metrics.append(metric)
+            if probe:
+                self.metrics[-1] = metric
+            else:
+                self.metrics.append(metric)
             if (
                 usage.get("is_byok")
                 or not 0 <= metric["entrada"] <= CONTEXT

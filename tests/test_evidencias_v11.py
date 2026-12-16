@@ -1,14 +1,18 @@
 """Controles independentes do índice, diálogo nativo, decisão e orçamento."""
 
+import hashlib
 import json
 import sqlite3
+import sys
 
 import pytest
 
+from evaluation import evidencias_v11
 from evaluation.evidencias_v11 import (
     EVIDENCE_PATHS,
     P_E06,
     P_E07,
+    PROBE_ID,
     USER_A,
     complete,
     fixture,
@@ -17,6 +21,7 @@ from evaluation.evidencias_v11 import (
     smoke,
 )
 from olx_finance.agent.inference import ScriptedBackend
+from olx_finance.agent.native import function_tool, tool_calls, tool_message
 from olx_finance.agent.openrouter import (
     AUDIT_RESERVE,
     TOTAL,
@@ -104,9 +109,118 @@ def test_native_keeps_both_ids_and_complete_reasoning_in_continuation(tmp_path):
             json.dumps({"codigos": [json.loads(x["content"])["codigo"] for x in sent[3:]]})
         )
 
-    outcome = smoke(OpenRouterBackend(transport, ledger))
-    assert outcome["ferramentas_nativas"] == 2 and outcome["turno_com_multiplas"]
-    assert outcome["reasoning_details_reenviado"] and outcome["chamadas"] == 2
+    backend = OpenRouterBackend(transport, ledger)
+    backend.begin_request("investigacao-com-duas-ferramentas")
+    tools = [
+        function_tool(name, "Ensaio", {"type": "object"})
+        for name in ("consultar_codigo", "consultar_controle")
+    ]
+    history = [{"role": "system", "content": "Ensaio"}, {"role": "user", "content": "Consulte."}]
+    reply = backend.tool_turn(history, tools=tools)
+    assert posted[0]["tool_choice"] == "auto"
+    assert posted[0]["response_format"] == {"type": "json_object"}
+    history += [
+        reply,
+        *(tool_message(call, {"codigo": call.identifier}) for call in tool_calls(reply)),
+    ]
+    final = backend.tool_turn(history, tools=tools, allow_tools=False)
+    assert json.loads(final["content"]) == {"codigos": ["probe-A", "probe-B"]}
+
+
+def test_sonda_forca_ferramenta_e_preserva_continuacao(tmp_path):
+    ledger = BudgetLedger(tmp_path / "spend.db", key_id="fake", remote_usage=0)
+    old = hashlib.sha256(b"olx-evidencias-v1.1-preflight:investigacao:0").hexdigest()
+    ledger.reserve(old, worst_case())
+    ledger.settle(old, 46648)
+    first = complete(
+        None,
+        calls=[simulated_call("probe-A", "consultar_codigo", {})],
+        details=[{"type": "reasoning.encrypted", "data": "sintetico", "index": 0}],
+    )
+    posted = []
+
+    def transport(path, data):
+        posted.append(data)
+        assert path == "/api/v1/chat/completions"
+        assert data["provider"]["only"] == ["deepinfra/fp8"]
+        assert data["provider"]["zdr"] and not data["provider"]["allow_fallbacks"]
+        if len(posted) == 1:
+            assert "response_format" not in data
+            assert data["tool_choice"] == {
+                "type": "function",
+                "function": {"name": "consultar_codigo"},
+            }
+            assert len(data["tools"]) == 1
+            return first
+        assert data["response_format"] == {"type": "json_object"}
+        assert data["tool_choice"] == "none"
+        assert data["tools"] == posted[0]["tools"]
+        assert data["messages"][2] is first["choices"][0]["message"]
+        assert data["messages"][3]["role"] == "tool"
+        assert data["messages"][3]["tool_call_id"] == "probe-A"
+        return complete(data["messages"][3]["content"])
+
+    backend = OpenRouterBackend(transport, ledger)
+    outcome = smoke(backend)
+    assert outcome["tentativa_id"] == PROBE_ID
+    assert outcome["estado"] == "ok" and outcome["chamadas"] == 2
+    assert outcome["reasoning_details_reenviado"] and outcome["ferramentas_nativas"] == 1
+    assert outcome["contabilidade"]["custo_liquidado_nano_usd"] == 46648
+
+
+@pytest.mark.parametrize(
+    ("case", "reason", "count"),
+    [
+        ("ausente", "sonda: ferramenta ausente no primeiro turno", 1),
+        ("nonce", "sonda: nonce devolvido diverge", 2),
+        ("formato", "sonda: formato da conclusão incompatível", 2),
+        ("sem_cobranca", "valor monetário ausente ou inválido", 1),
+    ],
+)
+def test_sonda_em_falha_emite_recibo_com_uso(tmp_path, monkeypatch, capsys, case, reason, count):
+    ledger = BudgetLedger(tmp_path / "spend.db", key_id="fake", remote_usage=0)
+    sent = []
+
+    def transport(path, data):
+        sent.append(data)
+        if case == "ausente":
+            reply = complete('{"codigos":[]}')
+        elif len(sent) == 1:
+            reply = complete(None, calls=[simulated_call("probe-A", "consultar_codigo", {})])
+        else:
+            reply = complete(
+                '{"codigos":["nonce-errado"]}' if case == "nonce" else '{"codigos":[]}'
+            )
+        reply["usage"].update(
+            {
+                "prompt_tokens": 123,
+                "completion_tokens": 17,
+                "prompt_tokens_details": {"cached_tokens": 4},
+                "completion_tokens_details": {"reasoning_tokens": 5},
+            }
+        )
+        if case == "sem_cobranca":
+            del reply["usage"]["cost"]
+        return reply
+
+    backend = OpenRouterBackend(transport, ledger)
+    monkeypatch.setattr(evidencias_v11, "authenticated", lambda **_: backend)
+    monkeypatch.setattr(sys, "argv", ["evidencias_v11", "preflight", "--privacidade-confirmada"])
+    with pytest.raises(SystemExit) as stopped:
+        evidencias_v11.main()
+    assert stopped.value.code == 1
+    output = capsys.readouterr().out
+    result = json.loads(output)
+    assert result["estado"] == "bloqueado" and result["motivo"] == reason
+    assert result["tentativa_id"] == PROBE_ID and result["chamadas"] == count == len(sent)
+    assert [
+        {key: metric[key] for key in ("entrada", "saida", "cache", "raciocinio")}
+        for metric in result["metricas_agregadas"]
+    ] == [{"entrada": 123, "saida": 17, "cache": 4, "raciocinio": 5}] * count
+    assert result["contabilidade"]["reservas_em_aberto_nano_usd"] == (
+        worst_case() if case == "sem_cobranca" else 0
+    )
+    assert "nonce-errado" not in output
 
 
 def test_reserva_global_duravel_e_reserva_da_auditoria(tmp_path):

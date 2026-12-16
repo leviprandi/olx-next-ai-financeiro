@@ -508,10 +508,18 @@ UV_PYTHON_INSTALL_DIR="$olx_dev/.tooling/python" \
   preflight --privacidade-confirmada 3<"$HOME/.config/olx-case/openrouter.key"
 ~~~
 
-A sonda faz uma consulta de limite da chave, realiza um ciclo de ferramenta
-nativa com retorno local imprevisível, verifica o modelo e o provedor, registra
-o custo das respostas e reconcilia o uso com o OpenRouter. Compartilhe
-somente o JSON agregado. Em caso de falha, preserve o recibo e o livro.
+A primeira tentativa autenticada fez uma inferência sem chamada de ferramenta
+e liquidou US$ 0,000046648. A resposta direta era admissível com a seleção
+automática de ferramenta. O erro não preservou os contadores de tokens.
+Esse registro permanece no livro e o preflight continua pendente.
+
+A tentativa corrigida tem ID fixo olx-evidencias-v1.1-preflight-ferramenta-forcada-01.
+Ela consulta o limite da chave, exige consultar_codigo pelo nome no primeiro
+turno e pede JSON somente no segundo. O backend mantém a mensagem original
+com os detalhes de raciocínio, devolve o resultado associado ao ID da
+ferramenta e confere o nonce exato. O recibo agregado inclui o uso disponível
+e a contabilidade em caso de falha. A reconciliação remota segue após uma
+sonda concluída. Compartilhe somente o JSON agregado e preserve o livro.
 Se a sonda passar, o modo sintetico-real executa as mesmas fixtures geradas
 pelo código e exige a aprovação da sonda no mesmo livro e versão da Skill.
 Se a auditoria independente autorizada precisar reproduzir a sonda real,
