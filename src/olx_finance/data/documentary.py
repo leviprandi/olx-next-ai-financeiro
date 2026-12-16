@@ -6,6 +6,7 @@ import json
 import re
 import sqlite3
 import time
+from collections import defaultdict
 from dataclasses import dataclass
 
 from lxml import etree
@@ -350,6 +351,16 @@ def collect(db, targets, *, fields=None, already_covered=(), expand=False, group
     # Protocolo só promove se for o próprio ou um protocolo pedido, não o de outro pagamento.
     requested_protocols = {protocol_key(item) for item in groups[-1].protocols} if groups else None
     multiword = {key: field for key, field in terms.items() if " " in key}
+    single_word = {key for key in terms if " " not in key}
+    # Índice invertido equivalente a ``any(coherent(keys) for keys in group_keys)``: um grupo
+    # é coerente se alguma chave achada é fornecedor/CNPJ nele e outra é valor/data nele.
+    supplier_groups, detail_groups = defaultdict(set), defaultdict(set)
+    for index, keys in enumerate(group_keys):
+        for key, field in keys.items():
+            if field in ("fornecedor", "cnpj"):
+                supplier_groups[key].add(index)
+            elif field in ("valor", "data"):
+                detail_groups[key].add(index)
     for (
         file_id,
         locator,
@@ -365,8 +376,8 @@ def collect(db, targets, *, fields=None, already_covered=(), expand=False, group
     ) in lookup(db, targets, fields=fields, expand=expand):
         normalized = " " + text + " "
         by_field = {}
-        tokens = set(text.split())
-        found = {key for key in terms if " " not in key and key in tokens}
+        tokens = set(text.split(" "))
+        found = tokens & single_word
         found.update(key for key in multiword if f" {key} " in normalized)
         for key in found:
             by_field.setdefault(terms[key], set()).add(key)
@@ -378,7 +389,10 @@ def collect(db, targets, *, fields=None, already_covered=(), expand=False, group
             return bool(fields & {"fornecedor", "cnpj"}) and bool(fields & {"valor", "data"})
 
         protocol_hit = "protocolo" in matches
-        strongly_related = protocol_hit or any(coherent(keys) for keys in group_keys)
+        strongly_related = protocol_hit or bool(
+            set().union(*(supplier_groups.get(key, ()) for key in found))
+            & set().union(*(detail_groups.get(key, ()) for key in found))
+        )
         if not strongly_related:
             continue
         center_token = "x" + re.sub(r"\W", "", center).lower() if center else ""

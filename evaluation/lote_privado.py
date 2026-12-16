@@ -75,13 +75,15 @@ def execute_batch(
     phase: str,
     workers: int = 4,
     limit: int | None = None,
+    investigation_enabled: bool = True,
 ) -> dict:
     """Processa ``ids`` com o runner supervisionado; nunca recebe o gabarito."""
     config = {
         "fase": phase,
         "snapshot": store.snapshot(),
         "perfil": profile(),
-        "perfil_investigacao": profile("investigacao"),
+        "perfil_investigacao": profile("investigacao") if investigation_enabled else None,
+        "investigacao_complementar": investigation_enabled,
         "concorrencia": workers,
         "revisao_politica": POLICY_REVISION,
         "pedidos": fingerprint({key: requests[key].model_dump(mode="json") for key in sorted(ids)}),
@@ -94,10 +96,12 @@ def execute_batch(
         done = len(queue.results())
         runner = BatchRunner(
             queue,
-            sqlite_pipeline(store, backend),
+            sqlite_pipeline(store, backend, investigation_enabled=investigation_enabled),
             requests.__getitem__,
             workers=workers,
-            worker_factory=lambda: sqlite_pipeline(store, backend.independent_session()),
+            worker_factory=lambda: sqlite_pipeline(
+                store, backend.independent_session(), investigation_enabled=investigation_enabled
+            ),
         )
         started = time.perf_counter()
         suspended = None
@@ -105,6 +109,9 @@ def execute_batch(
             runner.run(limit=limit)
         except BatchSuspended as error:
             suspended = {"causa": error.cause, "detalhe": error.detail}
+        except KeyboardInterrupt:
+            # o runner já drenou os pedidos em voo e gravou os checkpoints; só se exporta o parcial
+            suspended = {"causa": "interrompido", "detalhe": "ctrl_c do operador"}
         elapsed = time.perf_counter() - started
         status = queue.status()
         report = {
@@ -115,6 +122,7 @@ def execute_batch(
             "retencoes_abertas": status["retencoes_abertas"],
             "desempenho": summarize_run(queue, elapsed, len(queue.results()) - done),
             "contabilidade": backend.ledger.summary(),
+            "investigacao_complementar": investigation_enabled,
             "configuracao_execucao": fingerprint(config),
         }
         out.mkdir(parents=True, exist_ok=True)
@@ -167,6 +175,11 @@ def main() -> None:
     parser.add_argument("--auth", type=Path, help="verificação independente de autorizações")
     parser.add_argument("--privacidade-confirmada", action="store_true")
     parser.add_argument("--avaliacao-conferida", action="store_true", help="libera a fase oficial")
+    parser.add_argument(
+        "--sem-investigacao-llm",
+        action="store_true",
+        help="perfil contingencial, para uso com aprovação do candidato",
+    )
     parser.add_argument("--csv", type=Path, help="CSV a validar (fase validar)")
     args = parser.parse_args()
     store = load_readonly_snapshot(external_path(args.db))
@@ -199,6 +212,7 @@ def main() -> None:
         execution=external_path(args.execucao),
         out=out,
         phase=args.fase,
+        investigation_enabled=not args.sem_investigacao_llm,
     )
     if args.fase == "avaliar-200" and report["estado"] == "completo":
         authorized = parse_authorizations(external_path(args.auth), ids) if args.auth else {}

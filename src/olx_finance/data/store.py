@@ -32,7 +32,7 @@ from .parsers import Record, gap, txt, xml
 from .workbook import excel
 
 SCHEMA_VERSION = 6
-INGESTION_VERSION = "8"
+INGESTION_VERSION = "9"
 EXCEPTION_INVENTORY_VERSION = "EVIDENCIAS-1.1"
 MAX_FILE = 96 * 1024 * 1024
 PARSERS = {".xml": xml, ".txt": txt, ".xlsx": excel}
@@ -276,6 +276,17 @@ def add_record(
             int, raw.get("copy"), norm.copy_number, "via_declarada", missing=missing
         ),
     }
+    if fields["supplier_id"].quality == Quality.INVALID and fields["supplier_id"].original:
+        # Somente defeito tipográfico (espaço interno, letra O por zero); nenhum dígito é inferido.
+        try:
+            fields["supplier_id"] = FieldFact[str](
+                quality=Quality.PRESENT,
+                value=norm.repaired_tax_id(fields["supplier_id"].original),
+                original=fields["supplier_id"].original,
+                transformation="cnpj_reparado_tipografia",
+            )
+        except ValueError:
+            pass
     if record.implicit_copy:
         fields["copy_number"] = FieldFact[int](
             quality=Quality.PRESENT, value=1, transformation="original_implicito_layout"

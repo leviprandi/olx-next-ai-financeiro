@@ -579,3 +579,17 @@ Protegeu o candidato v1.2 contra A1, corrigiu M3, conferiu M4 em modo somente le
 divergências) e preparou o teto de US$ 7 e a execução privada. Transporte simulado; nenhuma
 chamada ao OpenRouter, nenhum dado oficial. A avaliação dos 200 e o lote não foram executados.
 [Relatório completo](15_liberacao_operacional_v13.md)
+
+## Candidato final e perfil contingencial
+
+O handoff anterior registrou 197 pedidos com checkpoint e 200 pedidos em 712 s com quatro
+workers na execução `bb3c29b`. A investigação complementar foi chamada em 134 pedidos e mudou
+a ação em zero naquela execução. Esses números pertencem à referência histórica. A qualidade,
+a vazão e o custo da versão corrigida dependem do replay e da avaliação integrada no perfil
+explicitamente registrado. Os 200 rótulos tiveram exposição durante o desenvolvimento.
+
+Nesta retomada, Ruff check, Ruff format e a sintaxe do roteiro passaram. O comparador sintético
+aceitou a mudança em `duration_ms` e rejeitou mudanças de evidência e de ordem das listas. A
+sessão não fez chamadas ao provedor, com dispêndio de US$ 0,00. O roteiro privado coleta os
+agregados da versão corrigida para substituir as referências históricas na entrega.
+[Roteiro de validação](18_validacao_candidato_final.md)

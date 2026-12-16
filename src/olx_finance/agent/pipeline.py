@@ -69,6 +69,7 @@ class AuditRecord:
     evidence: dict = field(default_factory=dict)
     mode: str | None = None
     inference_usage: list[dict] = field(default_factory=list)
+    investigation_enabled: bool = True
 
 
 @dataclass(frozen=True)
@@ -92,8 +93,10 @@ class AgentPipeline:
         config: PolicyConfig | None = None,
         router: DeterministicRouter | None = None,
         mode: OperationalMode | str | None = None,
+        investigation_enabled: bool = True,
     ) -> None:
         self.mode = resolve_mode(mode)
+        self.investigation_enabled = investigation_enabled
         self.backend = backend
         self.limits = limits or AgentLimits()
         self.interpreter = Interpreter(
@@ -121,7 +124,11 @@ class AgentPipeline:
         metric_start = len(self.backend.metrics) if native else 0
         if native:
             self.backend.begin_request(request.request_id)
-        audit = AuditRecord(request.request_id, mode=resolve_mode(self.mode).value)
+        audit = AuditRecord(
+            request.request_id,
+            mode=resolve_mode(self.mode).value,
+            investigation_enabled=self.investigation_enabled,
+        )
         decision, facts, clues, retrieval = self._decide(
             request, interpretation, audit, on_interpreted
         )
@@ -179,8 +186,12 @@ class AgentPipeline:
                 request, interpretation, identification, retrieval, auths, mode=self.mode
             )
             report = None
-            if not is_grounded(identification, auths) and self.investigator.has_useful_operation(
-                request, interpretation, retrieval, identification
+            if (
+                self.investigation_enabled
+                and not is_grounded(identification, auths)
+                and self.investigator.has_useful_operation(
+                    request, interpretation, retrieval, identification
+                )
             ):
                 audit.path = "investigation"
                 audit.evidence["acao_antes_da_investigacao"] = prior.action.value

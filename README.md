@@ -1,0 +1,40 @@
+# OLX Next AI Financeiro
+
+Agente para classificar pedidos de comprovantes de pagamento. O modelo interpreta o pedido e pode
+investigar evidências adicionais. O backend resolve identidade, consulta o snapshot financeiro,
+verifica candidatos e vias, autoriza e decide entre `enviar`, `pedir_informacao` e `escalar`.
+O lote gera predições e rascunhos de resposta. Escalonamentos encaminham casos ao Financeiro.
+
+## Reprodução
+
+Use Python 3.14.11 e o lockfile do projeto.
+
+```bash
+uv sync --locked
+uv run --locked pytest -q
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+```
+
+`src/olx_finance/` contém ingestão e recuperação, interpretação, política e execução persistente.
+`tests/` contém os testes e fixtures sintéticas. `evaluation/` contém os comandos de avaliação e
+lote. `scripts/` contém os roteiros de reprodução. `docs/` reúne decisões, regras e registros.
+
+Em operação privada, siga o [roteiro de validação e replay](docs/18_validacao_candidato_final.md) e
+o [procedimento de operação](docs/15_liberacao_operacional_v13.md). Por padrão o lote usa investigação
+complementar quando indicada. O candidato pode aprovar `--sem-investigacao-llm` como contingência.
+O perfil é gravado na identidade do checkpoint e na auditoria. A interpretação por LLM, as buscas
+obrigatórias e a política de decisão seguem ativas com quatro workers.
+
+## Entregáveis
+
+| Item | Referência |
+| --- | --- |
+| README | Este arquivo. |
+| Estrutura de diretórios | Reprodução, acima. |
+| Arquitetura e intervenção humana | [Decisões arquiteturais](docs/05_decisoes_arquiteturais.md) e [regras de negócio](docs/03_regras_negocio.md). |
+| Testes | `tests/` e comandos de reprodução acima. |
+| Qualidade dos dados | [Correção financeira](docs/14_pacote_2c_correcao_financeira.md) e [validação do candidato](docs/18_validacao_candidato_final.md). As métricas desta versão dependem do replay privado. |
+| Predições | `predicoes.csv`, a gerar e validar após a liberação dos 7.800 pelo candidato. |
+| Registro de IA | [Registro de uso de IA](docs/08_registro_uso_ia.md). |
+| Custos | [Experimentos](docs/06_experimentos.md) e o relatório com contabilidade conciliada da avaliação privada desta versão. |

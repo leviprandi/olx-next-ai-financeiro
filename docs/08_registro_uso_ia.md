@@ -232,3 +232,23 @@ oficiais e sem push. O parecer independente da v1.2 vale para o commit 4a6908c; 
 da v1.3 foram verificadas apenas pelos testes deste registro e ainda não por auditoria
 independente.
 [Relatório](15_liberacao_operacional_v13.md)
+
+### 16/12/2026 — Finalização do candidato
+
+Claude Code deixou as correções de parsing, normalização e recuperação, além do diagnóstico
+de falsa unicidade. O candidato rejeitou excluir rivais por campos genuinamente desconhecidos.
+Codex manteve o teste original, restringiu a contraprova por origem, adicionou testes sintéticos
+e integrou a opção `--sem-investigacao-llm` à auditoria e à identidade do checkpoint. A aprovação
+para uso do perfil no lote pertence ao candidato. A sessão conferiu Ruff e a comparação de
+caches com exemplos sintéticos. Pytest, os replays privados, a equivalência dos caches reais e
+a avaliação dos 200 ficaram no roteiro do Terminal do candidato. A sessão não usou credenciais
+nem fez chamadas ao provedor. [Roteiro de validação](18_validacao_candidato_final.md)
+
+### 16/12/2026 — Validação final e interrupção controlada
+
+Claude Code rodou `uv sync --locked`, Pytest, com 792 aprovados e 1 pulado, Ruff check e Ruff
+format em ambiente temporário com Python 3.14.11 fixado. O sandbox da sessão bloqueou
+`~/.local/state` e `~/.local/share/uv`. Por isso, a comparação dos caches reais, a avaliação
+rápida, o replay e os lotes ficaram com o candidato. A correção acrescentada converte o Ctrl-C do
+operador em suspensão `interrompido`, com relatório e CSV `.PARCIAL`. Um teste sintético cobre a
+retomada sem reenvio. A sessão não acessou credenciais nem chamou o provedor.

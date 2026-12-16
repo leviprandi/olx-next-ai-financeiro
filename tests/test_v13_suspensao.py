@@ -608,6 +608,59 @@ def test_execucao_privada_gera_csv_completo_ou_parcial_marcado(tmp_path, make):
         validate_csv(csv_path, set(env.requests) | {"ausente"})
 
 
+def test_perfil_contingencial_com_quatro_workers_preserva_controles(tmp_path, make):
+    import sqlite3
+
+    from evaluation.lote_privado import execute_batch
+
+    env = make(call_cost="0.001")
+    kwargs = dict(
+        store=env.store,
+        backend=env.backend,
+        requests=env.requests,
+        ids=set(env.requests),
+        execution=tmp_path / "contingencia.db",
+        out=tmp_path / "contingencia",
+        phase="avaliar-200",
+    )
+    done = execute_batch(**kwargs, investigation_enabled=False)
+    assert done["estado"] == "completo" and done["investigacao_complementar"] is False
+    assert done["desempenho"]["vias"] == {"fast": len(env.requests)}
+    eligible = len(env.requests) - sum(label == "invalido" for label, *_ in env.batch)
+    assert len(env.sent) == eligible
+    with closing(sqlite3.connect(kwargs["execution"])) as db:
+        config = json.loads(
+            db.execute("SELECT value FROM run_meta WHERE key='config_json'").fetchone()[0]
+        )
+        assert config["concorrencia"] == 4 and config["investigacao_complementar"] is False
+        assert (
+            db.execute("SELECT count(*) FROM checkpoints WHERE stage='interpretacao'").fetchone()[0]
+            == eligible
+        )
+        for (raw,) in db.execute("SELECT audit FROM results"):
+            audit = json.loads(raw)
+            assert audit["investigation_enabled"] is False and not audit["tool_calls"]
+            if audit["identification"] == "identidade_invalida_sem_inferencia":
+                assert audit["interpretation_attempts"] == 0 and not audit["inference_usage"]
+                continue
+            assert audit["interpretation_attempts"] == 1 and len(audit["inference_usage"]) == 1
+            assert any(
+                query["query"] == "documental" and query["required"] for query in audit["coverage"]
+            )
+            if audit["action"] == "enviar":
+                assert audit["evidence"]["proven_boundary"]
+                assert {
+                    item["status"] for item in audit["evidence"]["authorizations"].values()
+                } == {"permitida"}
+    assert done["contabilidade"]["custo_liquidado_nano_usd"] == eligible * NANO // 1000
+    assert done["contabilidade"]["reservas_em_aberto_nano_usd"] == 0
+    with pytest.raises(ConfigurationMismatch):
+        execute_batch(**kwargs)
+    resumed = execute_batch(**kwargs, investigation_enabled=False)
+    assert resumed["configuracao_execucao"] == done["configuracao_execucao"]
+    assert len(env.sent) == eligible
+
+
 def test_execucao_privada_suspensa_gera_somente_parcial_marcado(tmp_path, make):
     from evaluation.lote_privado import execute_batch
     from olx_finance.agent.openrouter import ProviderFault as Fault
@@ -626,3 +679,47 @@ def test_execucao_privada_suspensa_gera_somente_parcial_marcado(tmp_path, make):
     assert partial["estado"] == "INCOMPLETO" and partial["suspensao"]["causa"].startswith("auten")
     assert (tmp_path / "parcial/predicoes-oficial.PARCIAL.csv").exists()
     assert not (tmp_path / "parcial/predicoes-oficial.csv").exists()
+
+
+def test_interrupcao_do_operador_exporta_somente_parcial_marcado(tmp_path, make, monkeypatch):
+    from evaluation import lote_privado
+    from olx_finance.execution.runner import BatchRunner
+
+    env = make()
+    original = BatchRunner.run
+
+    def run_then_interrupt(self, limit=None):
+        original(self, limit=3)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(BatchRunner, "run", run_then_interrupt)
+    partial = lote_privado.execute_batch(
+        store=env.store,
+        backend=env.backend,
+        requests=env.requests,
+        ids=set(env.requests),
+        execution=tmp_path / "c.db",
+        out=tmp_path / "parcial",
+        phase="oficial",
+        investigation_enabled=False,
+    )
+    assert partial["estado"] == "INCOMPLETO"
+    assert partial["suspensao"]["causa"] == "interrompido"
+    assert (tmp_path / "parcial/predicoes-oficial.PARCIAL.csv").exists()
+    assert not (tmp_path / "parcial/predicoes-oficial.csv").exists()
+    assert partial["contabilidade"]["reservas_em_aberto_nano_usd"] == 0
+    monkeypatch.setattr(BatchRunner, "run", original)
+    sent = len(env.sent)
+    resumed = lote_privado.execute_batch(
+        store=env.store,
+        backend=env.backend,
+        requests=env.requests,
+        ids=set(env.requests),
+        execution=tmp_path / "c.db",
+        out=tmp_path / "parcial",
+        phase="oficial",
+        investigation_enabled=False,
+    )
+    eligible = len(env.requests) - sum(label == "invalido" for label, *_ in env.batch)
+    assert resumed["estado"] == "completo" and sent <= len(env.sent) == eligible
+    assert (tmp_path / "parcial/predicoes-oficial.csv").exists()

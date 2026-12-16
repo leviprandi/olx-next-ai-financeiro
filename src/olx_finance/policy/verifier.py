@@ -250,6 +250,40 @@ _DEFECTS = {
 }
 
 
+_FACT_LABELS = {
+    "supplier_id": {"supplier_id", "supplier_name", "fornecedor", "cnpj"},
+    "payment_date": {"payment_date", "data"},
+    "amount_cents": {"amount_cents", "valor"},
+}
+_LOCAL_FACT_LABELS = frozenset().union(*_FACT_LABELS.values())
+
+
+def _shared_facts(one: PaymentOccurrence, other: PaymentOccurrence) -> int:
+    return sum(
+        _present(getattr(one, name))
+        and _present(getattr(other, name))
+        and getattr(one, name).value == getattr(other, name).value
+        for name in ("supplier_id", "payment_date", "amount_cents")
+    )
+
+
+def _refuted_issue(issue: DataIssue, refuted) -> bool:
+    """Contraprova local vale apenas para lacunas delimitadas de atributos financeiros."""
+    affected = set(issue.affected_fields)
+    if (
+        issue.source is None
+        or not affected
+        or not affected <= _LOCAL_FACT_LABELS
+        or not (
+            (issue.kind == IssueKind.UNPARSED_FRAGMENT and issue.scope == "documental")
+            or (issue.kind == IssueKind.INVALID_FIELD and issue.scope is None)
+        )
+    ):
+        return False
+    fields = refuted.get((issue.source.file_id, issue.source.position), ())
+    return any(not (_FACT_LABELS[name] & affected) for name in fields)
+
+
 class _Defect(Exception):
     def __init__(self, issue_ids: tuple[str, ...]) -> None:
         self.issue_ids = issue_ids
@@ -360,6 +394,17 @@ class DeterministicVerifier:
             case Clue.DATE:
                 window = resolve_date(literal, request.requester.reference_at)
                 day = via.payment_date.value
+                if (
+                    window is not None
+                    and via.source.state != SourceState.QUARANTINED
+                    and via.payment_date.quality == Quality.INVALID
+                    and via.payment_date.original
+                ):
+                    # Data ambígua dia/mês: refuta só se nenhuma leitura cabe na janela;
+                    # caber numa leitura nunca confirma (continua desconhecido).
+                    readings = norm.ambiguous_readings(via.payment_date.original)
+                    if len(readings) == 2 and not any(window.contains(d) for d in readings):
+                        return False
                 return None if window is None or day is None else window.contains(day)
             case Clue.AMOUNT:
                 window = amount_window(mention)
@@ -534,9 +579,20 @@ class DeterministicVerifier:
                 ):
                     continue
             plausible.append(candidate)
+        # A corroboração distingue ambiguidade de defeito. Toda hipótese plausível é mantida.
+        uncorroborated = len(plausible) >= 2 and not any(
+            self._corroborated(request, clues, c, retrieval, selection) for c in plausible
+        )
         plausible_ids = {c.candidate_id for c in plausible}
+        own_vias = [o for c in plausible for o in c.occurrences]
         excluded = [
-            c for c in retrieval.candidates if c.protocol and c.candidate_id not in plausible_ids
+            c
+            for c in retrieval.candidates
+            if c.protocol
+            and c.candidate_id not in plausible_ids
+            and protocol_key(c.protocol) not in clues.protocols
+            # Uma cópia potencialmente vinculada mantém a materialidade das lacunas da origem.
+            and not any(_shared_facts(o, via) >= 2 for o in c.occurrences for via in own_vias)
         ]
         verified_duplicates = {
             source: candidate.protocol
@@ -587,6 +643,8 @@ class DeterministicVerifier:
                 )
             )
         ]
+        refuted = self._refuted_origins(request, clues, retrieval, excluded)
+        relevant = [issue for issue in relevant if not _refuted_issue(issue, refuted)]
         gaps = [
             issue.issue_id
             for issue in relevant
@@ -613,7 +671,7 @@ class DeterministicVerifier:
                 leads=leads,
             )
         if len(plausible) >= 2:
-            if any(
+            if (uncorroborated and (gaps or conflicts)) or any(
                 issue.issue_id in gaps
                 and issue.kind in (IssueKind.SOURCE_UNAVAILABLE, IssueKind.LOOKUP_FAILURE)
                 for issue in relevant
@@ -712,6 +770,40 @@ class DeterministicVerifier:
             center=center,
             selected_candidate_id=candidate.candidate_id,
             selected_occurrence_id=via.occurrence.occurrence_id,
+        )
+
+    def _refuted_origins(self, request, clues, retrieval, excluded):
+        """Campos íntegros que contradizem o pedido em pagamentos excluídos e desvinculados."""
+        refuted = defaultdict(set)
+        for candidate in excluded:
+            for occurrence in candidate.occurrences:
+                if occurrence.source.state == SourceState.QUARANTINED or not _present(
+                    occurrence.protocol
+                ):
+                    continue
+                for mention in clues.material:
+                    if mention.status != MentionStatus.AFFIRMED:
+                        continue
+                    if mention.field == Clue.SUPPLIER and mention.precision != Precision.EXACT:
+                        continue
+                    attribute = _CLUE_FACTS.get(mention.field)
+                    if attribute is None or not _present(getattr(occurrence, attribute)):
+                        continue
+                    if self._matches(request, mention, candidate, occurrence, retrieval) is False:
+                        origin = (occurrence.source.file_id, occurrence.source.position)
+                        refuted[origin].add(attribute)
+        return refuted
+
+    def _corroborated(self, request, clues, candidate, retrieval, selection) -> bool:
+        """A via selecionada confirma positivamente todas as pistas afirmadas do pedido."""
+        via = selection(candidate)
+        return (
+            isinstance(via, SelectedVia)
+            and not via.disagreement
+            and self._compatibility(
+                request, clues, candidate, retrieval, (via.occurrence,), ignore_center=True
+            )
+            == Compat.COMPATIBLE
         )
 
     @staticmethod

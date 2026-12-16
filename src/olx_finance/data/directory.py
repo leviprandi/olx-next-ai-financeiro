@@ -1,5 +1,6 @@
 """Cadastro operacional do snapshot financeiro, sem inferência de autorização."""
 
+import unicodedata
 from pathlib import PurePosixPath
 
 from .retrieval import resolve_names
@@ -63,4 +64,5 @@ class SQLiteOrgDirectory:
         path = self.store.origin_path(file_id)
         if path is None:
             raise ValueError("origem_do_arquivo_indeterminada")
-        return PurePosixPath(path).name
+        # Nome em NFC: o sistema de arquivos pode guardar acentos decompostos (NFD).
+        return unicodedata.normalize("NFC", PurePosixPath(path).name)

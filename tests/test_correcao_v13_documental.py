@@ -3,6 +3,8 @@
 
 from datetime import date
 
+import pytest
+
 from olx_finance.contracts.interpretation import Clue
 from olx_finance.contracts.retrieval import IssueKind, Quality, SourceRef, SourceState
 from olx_finance.contracts.verification import IdentificationStatus
@@ -72,6 +74,26 @@ def test_atributos_de_pagamentos_distintos_nao_formam_relacao(store):
     tabela = "comprovantes/txt/tabela.txt"
     assert tabela in source_ids(store, mixed)  # comportamento anterior contaminava
     assert tabela not in source_ids(store, separated)
+
+
+@pytest.mark.parametrize(
+    "text,related",
+    [
+        ("aurora pixel v15000", True),
+        ("aurora pixel\tv15000", False),
+        ("aurora  pixel v15000", False),
+        ("aurora pixel xv15000", False),
+    ],
+)
+def test_indice_documental_preserva_fronteiras_literais(monkeypatch, text, related):
+    lookup_row = ("f1", "linha:1", text, None, None, None, None, None, None, None, None)
+    monkeypatch.setattr(documentary, "lookup", lambda *args, **kwargs: (lookup_row,))
+    targets = group(None, {"aurora pixel"}, amounts={15000})
+    candidates, defects = documentary.collect(None, targets, groups=(targets,))
+    assert not candidates
+    assert bool(defects) is related
+    if related:
+        assert defects[0].affected_fields == ("fornecedor", "valor")
 
 
 def test_evidencia_de_outro_pagamento_nao_vira_candidato_plausivel(dataset):  # noqa: F811
@@ -221,6 +243,92 @@ def test_conflito_material_continua_bloqueando_mesmo_com_fragmento_alheio():
     )
     result = verifier.verify(make_request(), by_protocol_clue(), ret)
     assert result.status == S.INCONCLUSIVE_DEFECT and "cf" in result.conflict_ids
+
+
+@pytest.mark.parametrize(
+    "kind,scope,fields,position,clears",
+    [
+        (IssueKind.UNPARSED_FRAGMENT, "documental", ("fornecedor",), "pos-other", True),
+        (IssueKind.UNPARSED_FRAGMENT, "documental", ("valor",), "pos-other", False),
+        (IssueKind.UNPARSED_FRAGMENT, "documental", ("fornecedor",), "pos-elsewhere", False),
+        (IssueKind.UNPARSED_FRAGMENT, "documental", ("extracao_divergente",), "pos-other", False),
+        (IssueKind.UNPARSED_FRAGMENT, "documental", ("protocolo",), "pos-other", False),
+        (IssueKind.INVALID_FIELD, None, ("supplier_id",), "pos-other", True),
+        (IssueKind.INVALID_FIELD, "vinculo:SYN-1", ("supplier_id",), "pos-other", False),
+        (IssueKind.INVALID_FIELD, None, ("cost_center",), "pos-other", False),
+        (IssueKind.SOURCE_UNAVAILABLE, None, (), "pos-other", False),
+        (IssueKind.LOOKUP_FAILURE, None, ("supplier_id",), "pos-other", False),
+        (IssueKind.MATERIAL_CONFLICT, None, ("supplier_id",), "pos-other", False),
+    ],
+)
+def test_refutacao_exige_lacuna_local_e_fato_independente(kind, scope, fields, position, clears):
+    via = occurrence("other", "SYN-2", supplier=None, cents=999)
+    other = candidate("c2", (via,), protocol="SYN-2")
+    defect = issue("origin", kind, scope, fields).model_copy(
+        update={"source": via.source.model_copy(update={"position": position})}
+    )
+    interp = interpretation(mention(Clue.AMOUNT, "150,00"), mention(Clue.DATE, "20/11/2026"))
+    result = verifier.verify(make_request(), interp, retrieval([candidate(), other], [defect]))
+    assert result.plausible_candidate_ids == ("c1",)
+    assert result.proven_boundary is clears
+    assert ("origin" in (*result.gap_ids, *result.conflict_ids)) is not clears
+
+
+@pytest.mark.parametrize(
+    "protocol,state,linked",
+    [
+        (None, SourceState.QUARANTINED, False),
+        ("SYN-2", SourceState.QUARANTINED, False),
+        ("SYN-2", SourceState.INTACT, True),
+    ],
+)
+def test_contraprova_da_origem_preserva_quarentena_e_vinculo(protocol, state, linked):
+    via = occurrence(
+        "o2", protocol, supplier="forn-a" if linked else "forn-b", cents=999, state=state
+    )
+    other = candidate("c2", (via,), protocol=protocol)
+    defect = fragment(("fornecedor",))
+    interp = interpretation(mention(Clue.AMOUNT, "150,00"), mention(Clue.DATE, "20/11/2026"))
+    result = verifier.verify(make_request(), interp, retrieval([candidate(), other], [defect]))
+    assert result.plausible_candidate_ids == ("c1",)
+    assert result.status == S.INCONCLUSIVE_DEFECT and result.gap_ids == (defect.issue_id,)
+
+
+@pytest.mark.parametrize(
+    "original,quality,requested,state,plausible",
+    [
+        ("03/04/2026", Quality.INVALID, date(2026, 4, 3), SourceState.INTACT, True),
+        ("03/04/2026", Quality.INVALID, date(2026, 3, 4), SourceState.INTACT, True),
+        ("03/04/2026", Quality.INVALID, date(2026, 11, 20), SourceState.INTACT, False),
+        ("03/04/2026", Quality.PARSE_FAILED, date(2026, 11, 20), SourceState.INTACT, True),
+        ("03/04/2026", Quality.INVALID, date(2026, 11, 20), SourceState.QUARANTINED, True),
+        ("03/04/26", Quality.INVALID, date(2026, 11, 20), SourceState.INTACT, True),
+    ],
+)
+def test_data_ambigua_refuta_somente_com_leituras_delimitadas(
+    original, quality, requested, state, plausible
+):
+    target = candidate(occurrences=(occurrence(day=requested),))
+    other = candidate(
+        "c2",
+        (occurrence("o2", "SYN-2", state=state, payment_date=fact(None, quality, original)),),
+        protocol="SYN-2",
+    )
+    interp = interpretation(
+        mention(Clue.AMOUNT, "150,00"), mention(Clue.DATE, requested.strftime("%d/%m/%Y"))
+    )
+    result = verifier.verify(make_request(), interp, retrieval([target, other]))
+    assert result.plausible_candidate_ids == (("c1", "c2") if plausible else ("c1",))
+
+
+def test_lacuna_sem_corroboracao_preserva_hipoteses_e_impede_conclusao():
+    first = candidate(occurrences=(occurrence(cents=None),), issue_ids=("amount",))
+    second = candidate("c2", (occurrence("o2", "SYN-2", cents=None),), protocol="SYN-2")
+    defect = issue("amount", IssueKind.INVALID_FIELD, fields=("amount_cents",))
+    interp = interpretation(mention(Clue.AMOUNT, "150,00"), mention(Clue.DATE, "20/11/2026"))
+    result = verifier.verify(make_request(), interp, retrieval([first, second], [defect]))
+    assert result.plausible_candidate_ids == ("c1", "c2")
+    assert result.status == S.INCONCLUSIVE_DEFECT and result.gap_ids == ("amount",)
 
 
 def test_sem_pistas_suficientes_nao_identifica():

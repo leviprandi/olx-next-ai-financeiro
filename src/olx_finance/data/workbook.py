@@ -132,6 +132,14 @@ def sheets(data: bytes):
             workbook.close()
 
 
+def _integral(raw: str) -> bool:
+    try:
+        number = Decimal(raw)
+    except InvalidOperation:
+        return False
+    return number.is_finite() and number == number.to_integral_value()
+
+
 def cell_value(cell, evidence: CellEvidence, key: str) -> str | None:
     raw = evidence.xml_values.get(getattr(cell, "coordinate", ""))
     if cell.value is None:
@@ -140,7 +148,9 @@ def cell_value(cell, evidence: CellEvidence, key: str) -> str | None:
         return Unreadable(str(cell.value) if isinstance(cell.value, str) else "formula")
     value = str(cell.value)
     if key in ("date", "issued_at") and raw is not None:
-        if isinstance(raw, ExcelNumber) and cell.is_date:
+        # Coluna de data já demonstrada pelo cabeçalho: um número inteiro é o serial do Excel,
+        # mesmo quando a célula não carrega formato de data.
+        if isinstance(raw, ExcelNumber) and (cell.is_date or _integral(raw)):
             try:
                 day = serial_date(Decimal(raw), epoch_1904=not evidence.has_1900_epoch)
             except InvalidOperation, ValueError:
@@ -200,6 +210,32 @@ def equivalent(key: str, values) -> bool:
     return len(converted) == 1
 
 
+def issued_column_as_copy(labels, body):
+    """Coluna de emissão que só contém rótulos de via ("1ª via") é a coluna da via.
+
+    Vale apenas sem outra coluna de via no cabeçalho e com todas as células preenchidas
+    em texto de via; uma data de emissão real nunca é reinterpretada.
+    """
+    if "copy" in labels or labels.count("issued_at") != 1:
+        return labels
+    index = labels.index("issued_at")
+    values = [
+        row[index].value
+        for _, row in body
+        if index < len(row)
+        and row[index].value is not None
+        and not (isinstance(row[index].value, str) and norm.name(row[index].value) in TOTAL)
+    ]
+    if not values or not all(isinstance(value, str) for value in values):
+        return labels
+    try:
+        for value in values:
+            norm.copy_number(value)
+    except ValueError:
+        return labels
+    return [*labels[:index], "copy", *labels[index + 1 :]]
+
+
 def joined(row) -> str:
     return " | ".join(str(cell.value) for cell in row if cell.value is not None)
 
@@ -257,6 +293,7 @@ def excel(data: bytes) -> Iterator[Record]:
                     },
                 )
         for header_row, header, labels, body in blocks:
+            labels = issued_column_as_copy(labels, body)
             metadata = {
                 i
                 for i, cell in enumerate(header)

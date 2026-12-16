@@ -31,14 +31,18 @@ def sqlite_pipeline(
     *,
     mode: OperationalMode | str | None = None,
     document_search: bool = False,
+    investigation_enabled: bool = True,
 ) -> AgentPipeline:
     native = isinstance(backend, OpenRouterBackend)
-    retrieval = SQLiteRetrieval(store, document_search=document_search or native)
+    retrieval = SQLiteRetrieval(
+        store, document_search=document_search or native or not investigation_enabled
+    )
     directory = SQLiteOrgDirectory(store)
     return AgentPipeline(
         backend=backend,
         limits=AgentLimits(tools_per_turn=2) if native else None,
         mode=mode,
+        investigation_enabled=investigation_enabled,
         retrieval=retrieval,
         directory=directory,
         tools_factory=lambda request, interpretation, result: BoundFinancialTools(

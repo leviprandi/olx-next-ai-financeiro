@@ -39,6 +39,14 @@ def tax_id(value: str) -> str:
     raise ValueError("cnpj")
 
 
+def repaired_tax_id(value: str) -> str:
+    """CNPJ com defeito tipográfico demonstrável: espaço interno ou letra O no lugar de zero."""
+    candidate = re.sub(r"\s+", "", value).replace("O", "0").replace("o", "0")
+    if candidate == value.strip():
+        raise ValueError("cnpj")
+    return tax_id(candidate)
+
+
 MONTH_NAMES = {
     name_: number
     for number, names in enumerate(
@@ -118,6 +126,25 @@ def payment_date(value: str, *, century: int | None = None, block_ambiguous: boo
     raise ValueError("data")
 
 
+def ambiguous_readings(value: str) -> tuple[date, ...]:
+    """Datas civis possíveis de DD/MM/AAAA sob convenção dia/mês indeterminada.
+
+    Serve só para refutar: se nenhuma leitura é compatível, a data não confirma o pedido.
+    Um ano curto inválido não conserva evidência do século no fato.
+    """
+    if not (m := SEPARATED.fullmatch(value.strip())) or len(m[4]) != 4:
+        return ()
+    first, second = int(m[1]), int(m[3])
+    year = int(m[4])
+    readings = set()
+    for day, month in ((first, second), (second, first)):
+        try:
+            readings.add(date(year, month, day))
+        except ValueError:
+            continue
+    return tuple(sorted(readings))
+
+
 def serial_date(serial: Decimal, *, epoch_1904: bool) -> date:
     """Data civil de um serial Excel. A fração de dia é descartada sem arredondar."""
     if not serial.is_finite():
@@ -149,9 +176,16 @@ def amount(value: str) -> int:
         if len(value) > 40:
             raise ValueError("valor")
         try:
-            return decimal_cents(Decimal(value))
+            number = Decimal(value)
         except InvalidOperation:
             raise ValueError("valor") from None
+        # O XLSX guarda binário de ponto flutuante: 9375.79 pode chegar como
+        # "9375.790000000001". Resíduo abaixo de 1e-6 é artefato de representação.
+        if number.is_finite():
+            cents = number.quantize(Decimal("0.01"))
+            if abs(number - cents) < Decimal("1e-6"):
+                number = cents
+        return decimal_cents(number)
     s = value.strip().removeprefix("R$").strip()
     if len(s) > 40 or not MONEY.fullmatch(s):
         raise ValueError("valor")
