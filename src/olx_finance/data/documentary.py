@@ -431,6 +431,10 @@ def collect(db, targets, *, fields=None, already_covered=(), expand=False, group
             continue
         if unexpected_center:
             matches.add("cost_center")
+        if coherent(group_keys[-1]) and not consistent:
+            # O texto confirma o pedido e a extração estruturada o contradiz: não é
+            # coincidência dispensável; o registro pode ter sido extraído com erro.
+            matches.add("extracao_divergente")
         source = SourceRef(file_id=file_id, position=locator, state=SourceState.QUARANTINED)
         issue_id = "doc-" + str_id(file_id, locator)
         defects[issue_id] = DataIssue(

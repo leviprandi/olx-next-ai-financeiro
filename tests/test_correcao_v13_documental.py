@@ -230,3 +230,58 @@ def test_sem_pistas_suficientes_nao_identifica():
         retrieval([candidate()]),
     )
     assert result.status == S.INSUFFICIENT_INFORMATION
+
+
+def corrupted_store(dataset):
+    # O valor estruturado extraído (999,00) diverge do valor que o documento traz (640,10).
+    return rebuilt(
+        dataset,
+        {
+            "comprovantes/txt/extracao.txt": HEADER
+            + ";extra\n"
+            + line(ALIEN, amount="-999,00", date="08/09/2026")
+            + ";-640,10"
+        },
+    )
+
+
+def test_texto_confirma_pedido_e_extracao_contradiz_gera_fragmento_bloqueante(dataset):
+    store = corrupted_store(dataset)
+    criteria = (
+        Criterion("supplier_name", ("aurora pixel",), (TAX,)),
+        Criterion("payment_date", (Range(date(2026, 9, 8), date(2026, 9, 8)),)),
+        Criterion("amount_cents", (Range(64010, 64010),)),
+    )
+    with store.read() as db:
+        targets = documentary.make_targets(db, criteria, ())
+        groups = documentary.make_groups(db, criteria, ())
+        ids, defects = documentary.collect(db, targets, groups=groups)
+    mine = [d for d in defects if "extracao.txt" in store.origin_path(d.source.file_id)]
+    assert mine and all("extracao_divergente" in d.affected_fields for d in mine)
+
+
+def test_verificador_nao_descarta_fragmento_de_extracao_divergente():
+    frag = fragment(("data", "extracao_divergente", "fornecedor", "valor"))
+    ret = retrieval([candidate(), other_payment()], [frag])
+    result = verifier.verify(make_request(), by_protocol_clue(), ret)
+    assert result.status == S.INCONCLUSIVE_DEFECT and not result.proven_boundary
+
+
+def test_ferramenta_sem_protocolo_nao_perde_bloqueio_de_protocolo_pedido(dataset):
+    store = rebuilt(
+        dataset,
+        {
+            "comprovantes/txt/coluna-extra.txt": HEADER
+            + ";extra\n"
+            + line(ALIEN, amount="-321,90", date="11/10/2026")
+            + ";"
+            + P2
+        },
+    )
+    request, interpreted = search(clue(Clue.PROTOCOL, P2))
+    base = SQLiteRetrieval(store).retrieve(request, interpreted)
+    with store.read() as db:
+        targets = documentary.make_targets(db, (), base.candidates)
+        groups = documentary.make_groups(db, (), base.candidates)
+        _, defects = documentary.collect(db, targets, groups=groups)
+    assert any("coluna-extra.txt" in store.origin_path(d.source.file_id) for d in defects)
