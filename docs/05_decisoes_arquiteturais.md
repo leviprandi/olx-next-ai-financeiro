@@ -359,3 +359,12 @@ obrigatória registra conflitos comprovados. A consulta de lacunas pode
 confirmar que um XML repete integralmente uma via já verificada e registrar a
 resolução daquela evidência. O backend continua responsável pelas duas
 verificações de autorização.
+
+## Decisão operacional v1.3 (16/12/2026)
+
+Falha operacional não é decisão financeira. Impedimentos sistêmicos (orçamento, credencial,
+roteamento, livro, indisponibilidade persistente de 5 falhas consecutivas) suspendem o lote;
+cobrança incerta retém o pedido para conciliação; nada vira CSV de escalonamentos técnicos.
+Tenacity e PyBreaker não foram adotados. O teto interno acumulado pode subir de US$ 5 para
+US$ 7 apenas por registro auditável no livro, sem reinicializá-lo. Detalhes e evidências:
+[15_liberacao_operacional_v13.md](15_liberacao_operacional_v13.md).

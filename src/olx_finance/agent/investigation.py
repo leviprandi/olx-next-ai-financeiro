@@ -556,13 +556,13 @@ class Investigator:
                 tools = state.bound_tools
                 result = tools.buscar_evidencias(args, tools.context())
                 report.material_unverified = True
-                before = {issue.issue_id for issue in state.retrieval.issues}
+                known = {issue.issue_id for issue in state.retrieval.issues}
                 state.retrieval = merge_retrieval(state.retrieval, result, None)
                 state.identification = self.verifier.verify(
                     request, state.interpretation, state.retrieval
                 )
                 for issue in result.issues:
-                    if issue.issue_id not in before:
+                    if issue.issue_id not in known:
                         state.gap_refs[f"g{len(state.gap_refs) + 1}"] = issue.issue_id
                 self._expose(request, state)
                 report.tool_calls.append(DOCUMENT_TOOL)

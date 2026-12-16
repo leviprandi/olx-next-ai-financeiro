@@ -32,6 +32,7 @@ from olx_finance.contracts.policy import Action
 from olx_finance.contracts.request import Channel, Request
 from olx_finance.data.documentary import VERSION
 from olx_finance.data.store import EXCEPTION_INVENTORY_VERSION
+from olx_finance.execution.candidate import candidate_identity
 from olx_finance.execution.integration import sqlite_pipeline
 from olx_finance.execution.runner import BatchRunner, export_csv
 from olx_finance.execution.store import ExecutionStore
@@ -402,6 +403,9 @@ def run(
         "inventario": EXCEPTION_INVENTORY_VERSION,
         "revisao_politica": POLICY_REVISION,
         "transporte": "real" if live_backend else "simulado",
+        "identidade_candidato": candidate_identity(
+            skill_sha256=load_skill()[1], snapshot=store.snapshot()
+        ),
     }
     pipeline = sqlite_pipeline(store, backend)
     results_path = checkpoints if checkpoints else root / "execucao.db"

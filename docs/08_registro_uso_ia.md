@@ -220,3 +220,15 @@ O candidato executa o runtime autenticado no Terminal DEV. Ensaios
 autenticados e opinião independente são registrados pelos respectivos
 recibos agregados, sem publicar dados, prompts ou raciocínio bruto.
 [Experimentos e escopo](06_experimentos.md#missão-v12--intervenção-focalizada-final)
+
+### 16/12/2026 — Liberação operacional v1.3
+
+O candidato autorizou a missão e, depois, o complemento estratégico (teto de US$ 7, avaliação dos
+200 e lote condicionado). Claude Code (Sonnet 5.5, capacidade já disponível) trabalhou na
+worktree isolada derivada de 4a6908c6427aaa62df52cf357d45520abf1bfe9f: proteção A1, correção M3,
+conferência M4 somente leitura, rastreabilidade, teto financeiro e execução privada. Testes
+com transporte simulado, sem leitura de credencial, sem chamadas ao OpenRouter, sem dados
+oficiais e sem push. O parecer independente da v1.2 vale para o commit 4a6908c; as alterações
+da v1.3 foram verificadas apenas pelos testes deste registro e ainda não por auditoria
+independente.
+[Relatório](15_liberacao_operacional_v13.md)

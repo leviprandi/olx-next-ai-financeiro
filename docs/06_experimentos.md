@@ -572,3 +572,10 @@ passar, sintetico-real. Cada chamada autenticada recebe a chave somente
 pelo descritor 3. Preserve e compartilhe somente os recibos agregados.
 A validação autenticada fica sujeita à privacidade já configurada,
 saldo verificado e auditoria independente antes de liberação.
+
+## Missão v1.3 — Liberação operacional focalizada
+
+Protegeu o candidato v1.2 contra A1, corrigiu M3, conferiu M4 em modo somente leitura (0
+divergências) e preparou o teto de US$ 7 e a execução privada. Transporte simulado; nenhuma
+chamada ao OpenRouter, nenhum dado oficial. A avaliação dos 200 e o lote não foram executados.
+[Relatório completo](15_liberacao_operacional_v13.md)

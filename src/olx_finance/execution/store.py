@@ -1,7 +1,9 @@
 """SQLite de execução (D13/D25): fila persistente, checkpoints transacionais e retomada.
 
 Banco separado do financeiro, escrita controlada por uma conexão. Estados: pendente,
-processando, concluido, falha. A conclusão grava resultado e estado na mesma transação,
+processando, concluido, falha. Impedimentos operacionais (v1.3) ficam fora da fila de
+decisões: ``suspensao`` (run_meta) trava o despacho e ``holds`` retém pedidos que exigem
+conciliação ou deliberação do operador; nenhum dos dois vira linha de resultado. A conclusão grava resultado e estado na mesma transação,
 então reexecutar ou retomar não duplica nem perde linhas.
 """
 
@@ -33,6 +35,16 @@ CREATE TABLE IF NOT EXISTS checkpoints (
   payload TEXT NOT NULL,
   created_at TEXT NOT NULL,
   PRIMARY KEY (request_id, stage)
+) STRICT;
+CREATE TABLE IF NOT EXISTS holds (
+  request_id TEXT NOT NULL REFERENCES requests(request_id),
+  kind TEXT NOT NULL CHECK (kind IN ('conciliacao','deliberacao')),
+  cause TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  resolved_at TEXT,
+  resolution TEXT,
+  cleared_attempts INTEGER
 ) STRICT;
 CREATE TABLE IF NOT EXISTS results (
   request_id TEXT PRIMARY KEY REFERENCES requests(request_id),
@@ -143,15 +155,20 @@ class ExecutionStore:
         """Pedidos que ficaram 'processando' voltam à fila; concluídos nunca são tocados."""
         with self._tx():
             cursor = self.db.execute(
-                "UPDATE requests SET state='pendente', updated_at=? WHERE state='processando'",
+                "UPDATE requests SET state='pendente', updated_at=? WHERE state='processando'"
+                " AND request_id NOT IN (SELECT request_id FROM holds WHERE resolved_at IS NULL)",
                 (_now(),),
             )
             return cursor.rowcount
 
     def claim(self) -> str | None:
         with self._tx():
+            if self._meta("suspensao") is not None:
+                return None
             row = self.db.execute(
-                "SELECT request_id FROM requests WHERE state='pendente' ORDER BY request_id LIMIT 1"
+                "SELECT request_id FROM requests WHERE state='pendente'"
+                " AND request_id NOT IN (SELECT request_id FROM holds WHERE resolved_at IS NULL)"
+                " ORDER BY request_id LIMIT 1"
             ).fetchone()
             if row is None:
                 return None
@@ -196,6 +213,100 @@ class ExecutionStore:
                 "UPDATE requests SET state=?, error_kind=?, updated_at=? WHERE request_id=?",
                 ("falha" if failed else "concluido", failed, _now(), result.request_id),
             )
+
+    # --- impedimentos operacionais -----------------------------------------------------
+    def _meta(self, key: str) -> dict | None:
+        row = self.db.execute("SELECT value FROM run_meta WHERE key=?", (key,)).fetchone()
+        return None if row is None else json.loads(row[0])
+
+    def suspend(self, cause: str, detail: str) -> None:
+        """Registra a suspensão; a primeira causa prevalece e nenhum pedido é despachado."""
+        with self._tx():
+            self.db.execute(
+                "INSERT OR IGNORE INTO run_meta VALUES ('suspensao', ?)",
+                (json.dumps({"causa": cause, "detalhe": detail, "em": _now()}),),
+            )
+
+    def suspension(self) -> dict | None:
+        return self._meta("suspensao")
+
+    def lift_suspension(self, evidence: str) -> dict:
+        """Retomada explícita: exige evidência textual da resolução e a preserva no histórico."""
+        if not evidence.strip():
+            raise ValueError("a retomada exige evidência da resolução do impedimento")
+        with self._tx():
+            current = self._meta("suspensao")
+            if current is None:
+                raise ValueError("o lote não está suspenso")
+            history = self._meta("suspensoes_anteriores") or []
+            history.append(current | {"resolvida_em": _now(), "evidencia": evidence.strip()})
+            self.db.execute(
+                "INSERT OR REPLACE INTO run_meta VALUES ('suspensoes_anteriores', ?)",
+                (json.dumps(history),),
+            )
+            self.db.execute("DELETE FROM run_meta WHERE key='suspensao'")
+            return current
+
+    def hold(self, request_id: str, kind: str, cause: str, detail: str) -> None:
+        """Retém o pedido fora da fila (estado 'processando' preservado, sem resultado)."""
+        with self._tx():
+            self.db.execute(
+                "INSERT INTO holds VALUES (?,?,?,?,?,NULL,NULL,NULL)",
+                (request_id, kind, cause, detail, _now()),
+            )
+
+    def open_holds(self) -> list[dict]:
+        rows = self.db.execute(
+            "SELECT request_id,kind,cause,detail FROM holds WHERE resolved_at IS NULL"
+            " ORDER BY request_id"
+        ).fetchall()
+        return [dict(zip(("pedido", "tipo", "causa", "detalhe"), row, strict=True)) for row in rows]
+
+    def resolve_hold(self, request_id: str, resolution: str) -> None:
+        """Decisão do operador: o pedido volta à fila (época nova); reservas permanecem abertas."""
+        if not resolution.strip():
+            raise ValueError("a resolução do operador deve ser registrada")
+        with self._tx():
+            cursor = self.db.execute(
+                "UPDATE holds SET resolved_at=?, resolution=?, cleared_attempts="
+                "(SELECT attempts FROM requests WHERE request_id=?) WHERE request_id=?"
+                " AND resolved_at IS NULL",
+                (_now(), resolution.strip(), request_id, request_id),
+            )
+            if cursor.rowcount:
+                self.db.execute(
+                    "UPDATE requests SET state='pendente', updated_at=? WHERE request_id=?"
+                    " AND state='processando'",
+                    (_now(), request_id),
+                )
+
+    def attempts(self, request_id: str) -> int:
+        row = self.db.execute(
+            "SELECT attempts FROM requests WHERE request_id=?", (request_id,)
+        ).fetchone()
+        return 0 if row is None else row[0]
+
+    def screening_candidates(self) -> list[tuple[str, int, int]]:
+        """Pedidos já despachados, sem resultado e sem retenção aberta: exigem triagem.
+
+        Devolve (pedido, tentativas, tentativas já conciliadas pelo operador).
+        """
+        return self.db.execute(
+            "SELECT request_id, attempts, coalesce((SELECT max(cleared_attempts) FROM holds h"
+            " WHERE h.request_id=requests.request_id), 0) FROM requests"
+            " WHERE state='pendente' AND attempts>0"
+            " AND request_id NOT IN (SELECT request_id FROM holds WHERE resolved_at IS NULL)"
+        ).fetchall()
+
+    def status(self) -> dict:
+        return {
+            "contagens": self.counts(),
+            "suspensao": self.suspension(),
+            "retencoes_abertas": self.open_holds(),
+            "completo": self.suspension() is None
+            and not self.open_holds()
+            and set(self.counts()) <= {"concluido", "falha"},
+        }
 
     def release(self, request_id: str) -> None:
         with self._tx():

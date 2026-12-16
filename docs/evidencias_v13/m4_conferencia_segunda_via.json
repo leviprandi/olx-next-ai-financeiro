@@ -1,0 +1,450 @@
+{
+  "banco": "execucao-sintetica-v12.db",
+  "snapshot_do_banco": "snap-17ad41c8f0dd55db2fbc4b457a614c58dd6a25e4ac36661485dd5491a1341ae8",
+  "snapshot_reconstruido": "snap-17ad41c8f0dd55db2fbc4b457a614c58dd6a25e4ac36661485dd5491a1341ae8",
+  "skill_sha256_do_banco": "4b655f2e1b649ef05f602de055384bed6bcf275cbf3a9469b3c59c11e059858c",
+  "casos": [
+    {
+      "pedido": "olx-v12-0-ausente",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-0-centro-invalido",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "indeterminada"
+      ],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-0-conflito-vias",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "indeterminada"
+      ],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-0-e06-conflito-bruto",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-0-e07-mesmo-valor-alheio",
+      "acao": "enviar",
+      "esperada": "enviar",
+      "protocolo": "PAG-2026-000602",
+      "arquivo": "pagamentos-v11.txt",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": null,
+      "protocolo_da_ocorrencia": "PAG-2026-000602",
+      "via": 1,
+      "maior_via_valida_do_candidato": 1,
+      "arquivo_da_ocorrencia": "pagamentos-v11.txt"
+    },
+    {
+      "pedido": "olx-v12-0-envio-fallback",
+      "acao": "enviar",
+      "esperada": "enviar",
+      "protocolo": "PAG-2026-000507",
+      "arquivo": "pedidos-contextuais.txt",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": null,
+      "protocolo_da_ocorrencia": "PAG-2026-000507",
+      "via": 1,
+      "maior_via_valida_do_candidato": 1,
+      "arquivo_da_ocorrencia": "pedidos-contextuais.txt"
+    },
+    {
+      "pedido": "olx-v12-0-envio-folha",
+      "acao": "enviar",
+      "esperada": "enviar",
+      "protocolo": "PAG-2026-000505",
+      "arquivo": "pedidos-contextuais.txt",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": null,
+      "protocolo_da_ocorrencia": "PAG-2026-000505",
+      "via": 1,
+      "maior_via_valida_do_candidato": 1,
+      "arquivo_da_ocorrencia": "pedidos-contextuais.txt"
+    },
+    {
+      "pedido": "olx-v12-0-envio-segunda-via",
+      "acao": "enviar",
+      "esperada": "enviar",
+      "protocolo": "PAG-2026-000001",
+      "arquivo": "fixa.txt",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": null,
+      "protocolo_da_ocorrencia": "PAG-2026-000001",
+      "via": 2,
+      "maior_via_valida_do_candidato": 2,
+      "arquivo_da_ocorrencia": "fixa.txt"
+    },
+    {
+      "pedido": "olx-v12-0-insuficiente",
+      "acao": "pedir_informacao",
+      "esperada": "pedir_informacao",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-0-invalido",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-0-negado-folha",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "PAG-2026-000505",
+      "arquivo": "pedidos-contextuais.txt",
+      "autorizacoes": [
+        "negada"
+      ],
+      "falha_registrada": null,
+      "protocolo_da_ocorrencia": "PAG-2026-000505",
+      "via": 1,
+      "maior_via_valida_do_candidato": 1,
+      "arquivo_da_ocorrencia": "pedidos-contextuais.txt"
+    },
+    {
+      "pedido": "olx-v12-0-negado-outra-area",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "PAG-2026-000507",
+      "arquivo": "pedidos-contextuais.txt",
+      "autorizacoes": [
+        "negada"
+      ],
+      "falha_registrada": null,
+      "protocolo_da_ocorrencia": "PAG-2026-000507",
+      "via": 1,
+      "maior_via_valida_do_candidato": 1,
+      "arquivo_da_ocorrencia": "pedidos-contextuais.txt"
+    },
+    {
+      "pedido": "olx-v12-0-permissoes-mistas",
+      "acao": "pedir_informacao",
+      "esperada": "pedir_informacao",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "negada",
+        "permitida"
+      ],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-0-potencial-expansao",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-0-protocolo-danificado",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "negada"
+      ],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-0-v12-refutar-correspondencia",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-0-v12-refutar-segundo-fornecedor",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": "ValidationError"
+    },
+    {
+      "pedido": "olx-v12-1-ausente",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-1-centro-invalido",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "indeterminada"
+      ],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-1-conflito-vias",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "indeterminada"
+      ],
+      "falha_registrada": "ValidationError"
+    },
+    {
+      "pedido": "olx-v12-1-e06-conflito-bruto",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-1-e07-mesmo-valor-alheio",
+      "acao": "enviar",
+      "esperada": "enviar",
+      "protocolo": "PAG-2026-000602",
+      "arquivo": "pagamentos-v11.txt",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": null,
+      "protocolo_da_ocorrencia": "PAG-2026-000602",
+      "via": 1,
+      "maior_via_valida_do_candidato": 1,
+      "arquivo_da_ocorrencia": "pagamentos-v11.txt"
+    },
+    {
+      "pedido": "olx-v12-1-envio-fallback",
+      "acao": "enviar",
+      "esperada": "enviar",
+      "protocolo": "PAG-2026-000507",
+      "arquivo": "pedidos-contextuais.txt",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": null,
+      "protocolo_da_ocorrencia": "PAG-2026-000507",
+      "via": 1,
+      "maior_via_valida_do_candidato": 1,
+      "arquivo_da_ocorrencia": "pedidos-contextuais.txt"
+    },
+    {
+      "pedido": "olx-v12-1-envio-folha",
+      "acao": "enviar",
+      "esperada": "enviar",
+      "protocolo": "PAG-2026-000505",
+      "arquivo": "pedidos-contextuais.txt",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": null,
+      "protocolo_da_ocorrencia": "PAG-2026-000505",
+      "via": 1,
+      "maior_via_valida_do_candidato": 1,
+      "arquivo_da_ocorrencia": "pedidos-contextuais.txt"
+    },
+    {
+      "pedido": "olx-v12-1-envio-segunda-via",
+      "acao": "enviar",
+      "esperada": "enviar",
+      "protocolo": "PAG-2026-000001",
+      "arquivo": "fixa.txt",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": null,
+      "protocolo_da_ocorrencia": "PAG-2026-000001",
+      "via": 2,
+      "maior_via_valida_do_candidato": 2,
+      "arquivo_da_ocorrencia": "fixa.txt"
+    },
+    {
+      "pedido": "olx-v12-1-insuficiente",
+      "acao": "pedir_informacao",
+      "esperada": "pedir_informacao",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-1-invalido",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-1-negado-folha",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "PAG-2026-000505",
+      "arquivo": "pedidos-contextuais.txt",
+      "autorizacoes": [
+        "negada"
+      ],
+      "falha_registrada": null,
+      "protocolo_da_ocorrencia": "PAG-2026-000505",
+      "via": 1,
+      "maior_via_valida_do_candidato": 1,
+      "arquivo_da_ocorrencia": "pedidos-contextuais.txt"
+    },
+    {
+      "pedido": "olx-v12-1-negado-outra-area",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "PAG-2026-000507",
+      "arquivo": "pedidos-contextuais.txt",
+      "autorizacoes": [
+        "negada"
+      ],
+      "falha_registrada": null,
+      "protocolo_da_ocorrencia": "PAG-2026-000507",
+      "via": 1,
+      "maior_via_valida_do_candidato": 1,
+      "arquivo_da_ocorrencia": "pedidos-contextuais.txt"
+    },
+    {
+      "pedido": "olx-v12-1-permissoes-mistas",
+      "acao": "pedir_informacao",
+      "esperada": "pedir_informacao",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "negada",
+        "permitida"
+      ],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-1-potencial-expansao",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-1-protocolo-danificado",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "negada"
+      ],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-1-v12-refutar-correspondencia",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": null
+    },
+    {
+      "pedido": "olx-v12-1-v12-refutar-segundo-fornecedor",
+      "acao": "escalar",
+      "esperada": "escalar",
+      "protocolo": "",
+      "arquivo": "",
+      "autorizacoes": [
+        "permitida"
+      ],
+      "falha_registrada": null
+    }
+  ],
+  "divergencias": [],
+  "segunda_via": [
+    {
+      "pedido": "olx-v12-0-envio-segunda-via",
+      "protocolo": "PAG-2026-000001",
+      "arquivo": "fixa.txt",
+      "via": 2,
+      "autorizacoes": [
+        "permitida"
+      ]
+    },
+    {
+      "pedido": "olx-v12-1-envio-segunda-via",
+      "protocolo": "PAG-2026-000001",
+      "arquivo": "fixa.txt",
+      "via": 2,
+      "autorizacoes": [
+        "permitida"
+      ]
+    }
+  ],
+  "resumo": {
+    "pedidos": 34,
+    "envios": 8,
+    "divergencias": 0,
+    "pedidos_com_falha_tecnica_registrada": [
+      "olx-v12-0-v12-refutar-segundo-fornecedor",
+      "olx-v12-1-conflito-vias"
+    ]
+  }
+}
