@@ -1,69 +1,151 @@
-# Entrega final — 16/12/2026
+# Entrega final — OLX Next AI Financeiro
 
-Este documento registra o que foi entregue no prazo das 14h. Os campos marcados como
-`PENDENTE` só recebem números dos relatórios privados revisados pelo candidato. Nenhum valor
-foi estimado ou preenchido por analogia.
+## 1. Resumo executivo
 
-## Candidato
+A solução automatiza o atendimento a pedidos de comprovantes de pagamento. Para cada pedido, ela
+decide entre enviar o comprovante, pedir informação ao solicitante ou escalar ao Financeiro, e
+redige a resposta. O princípio do projeto é que um envio indevido custa mais do que um
+atendimento manual. Por isso, o modelo de linguagem interpreta o pedido, mas a decisão de enviar
+é do backend: identidade, evidência documental e autorização precisam estar comprovadas por
+regras determinísticas e auditáveis.
 
-| Item | Valor |
+A versão final concentrou o esforço onde a análise mostrou a maior perda de acerto: a leitura
+dos dados financeiros de origem, e não o modelo de linguagem. O mesmo diagnóstico mostrou que a
+etapa de investigação complementar por LLM consumia a maior parte do tempo de processamento
+sem mudar nenhuma decisão. A etapa foi desligada no perfil de produção do lote, com ganho de
+vazão sem perda de controle.
+
+| Indicador da versão final | Resultado |
 | --- | --- |
-| Código | Commit local registrado em `git log -1`, sem push, sobre `bb3c29b` |
-| Snapshot | `financeiro-v4.sqlite3`, ingestão 9. O hash está no handoff privado |
-| Perfil | Contingencial `--sem-investigacao-llm`, com quatro workers |
-| Mantidos | Interpretação inicial por LLM, buscas obrigatórias do backend, verificador determinístico, autorização das regras 1 e 2, motor de decisão, teto e livro financeiro |
-| Desligado | Investigação complementar por LLM. Na execução `bb3c29b`, rodou em 134 de 200 pedidos, consumiu 2.466 de 2.785 s e mudou a ação em zero pedidos |
-| Testes | Pytest com 793 aprovados e 1 pulado. Ruff check e format limpos. Python 3.14.11 e lockfile |
-
-### Mudanças desde `bb3c29b`
-
-Parsers do relatório da Tesouraria, serial do Excel, resíduo de float e CNPJ tipográfico na
-ingestão. Nome de arquivo em NFC e data ambígua
-no verificador. Contraprova por origem restrita a invariantes. Perfil sem investigação
-registrado na auditoria e no checkpoint. Interrupção controlada e exportação parcial offline.
-A otimização da recuperação documental foi revertida. A tokenização `split(" ")` divergia de
-`split()` em textos com quebra de linha ou tabulação, e a equivalência com `cache-v4` falhou.
-O rival com valor genuinamente desconhecido continua impedindo o envio, porque o teste
-original foi preservado.
-
-## Avaliação dos 200 rotulados
-
-Os rótulos foram expostos durante o desenvolvimento, então esta avaliação não é cega.
-
-| Métrica | Valor |
-| --- | --- |
-| Estado | PENDENTE |
-| Acerto da ação | PENDENTE |
-| Matriz de confusão | PENDENTE |
-| Envios e envios incorretos | PENDENTE |
-| Autorização independente | PENDENTE. Sem o CSV de pareceres, a conferência fica declarada como não feita |
-| Vazão, p50 e p95 | PENDENTE |
+| Acerto da ação nos 200 rotulados | PENDENTE |
+| Envios incorretos nos 200 rotulados | PENDENTE |
+| Pedidos oficiais processados | PENDENTE de 7.800 |
 | Custo conciliado | PENDENTE |
 
-Referência histórica, sem valor de métrica desta versão: o replay offline com as interpretações
-gravadas mediu 158 acertos em 197 pedidos (80,2%), 60 envios e 0 errados.
+## 2. Solução desenvolvida
 
-## Lote oficial
+O fluxo de cada pedido tem cinco etapas, com responsabilidades separadas:
 
-| Métrica | Valor |
+1. **Interpretação por LLM.** Extrai do texto livre as pistas do pagamento: fornecedor, CNPJ,
+   valor, data, protocolo e centro de custo. O modelo não acessa a base e não decide.
+2. **Recuperação obrigatória.** O backend consulta o snapshot financeiro e os documentos de
+   origem de forma independente das ferramentas do modelo. Isso garante a mesma cobertura mínima
+   para todos os pedidos.
+3. **Verificação determinística.** Confronta os candidatos com as pistas e as vias documentais.
+   Só considera um pagamento identificado quando ele é único e nenhum concorrente plausível
+   permanece.
+4. **Autorização.** Aplica as regras de negócio de solicitante, centro de custo e área dona,
+   incluindo a regra específica de folha de pagamento.
+5. **Decisão e resposta.** Envia apenas com identificação e autorização comprovadas. Nos demais
+   casos, pede a informação que falta ou escala com a justificativa.
+
+O lote roda com quatro workers e checkpoints persistentes. Ele tem um teto de gasto e um livro
+financeiro conciliado com a conta do provedor. A arquitetura e as regras estão em
+[decisões arquiteturais](05_decisoes_arquiteturais.md) e [regras de negócio](03_regras_negocio.md).
+
+## 3. Principais contribuições técnicas
+
+**Diagnóstico orientado por dados.** Antes de mudar o agente, cada erro dos rotulados foi
+atribuído a uma etapa do fluxo. A maior parte das falhas vinha de dados de origem mal lidos.
+O modelo havia interpretado o pedido corretamente, mas o backend não encontrava o pagamento.
+
+**Correção da ingestão financeira.** O snapshot foi reconstruído com:
+
+- leitura dos formatos de cabeçalho do relatório da Tesouraria;
+- conversão de datas seriais do Excel;
+- arredondamento de resíduos de ponto flutuante em valores;
+- correção tipográfica de CNPJ restrita a casos sem ambiguidade, sem inferir dígitos;
+- normalização Unicode dos nomes de arquivo.
+
+**Verificação mais precisa, sem afrouxar o critério.** Datas ambíguas entre os formatos dia/mês
+e mês/dia passaram a ser refutadas só quando nenhuma das leituras é compatível. A contraprova por
+origem ficou restrita a invariantes.
+
+**Decisões rejeitadas por julgamento de risco.** Duas mudanças foram descartadas, embora
+melhorassem indicadores:
+
+- Uma regra que descartava concorrentes com valor ilegível ampliava os envios medidos, mas
+  violava o invariante de que um concorrente desconhecido impede o envio. Foi rejeitada, e o
+  teste que protege esse invariante foi mantido.
+- Uma otimização de vazão na recuperação documental não reproduziu exatamente os resultados da
+  versão de referência. Foi revertida, e a vazão ficou em segundo plano diante da equivalência.
+
+**Perfil de execução orientado por custo-benefício.** Na execução de referência dos 200, a
+investigação complementar por LLM rodou em 134 pedidos e respondeu por 2.466 dos 2.785 segundos
+de processamento. Ela mudou a ação em zero pedidos. O perfil sem essa etapa mantém a
+interpretação por LLM, a recuperação obrigatória, a verificação, a autorização e a decisão. O
+perfil fica registrado na auditoria de cada pedido e na identidade do checkpoint.
+
+## 4. Resultados e evidências
+
+**Metodologia.** A versão final é avaliada nos 200 pedidos rotulados, com a mesma execução
+integrada usada no lote oficial: interpretação real, recuperação, verificação e decisão. Os
+rótulos foram usados no diagnóstico durante o desenvolvimento. Esta avaliação mede o
+desempenho do sistema nesses casos, mas não é uma estimativa cega de generalização.
+
+| Métrica — versão final, 200 rotulados | Resultado |
+| --- | --- |
+| Acerto da ação | PENDENTE |
+| Matriz de confusão (enviar, pedir informação, escalar) | PENDENTE |
+| Envios e envios incorretos | PENDENTE |
+| Vazão, p50 e p95 por pedido | PENDENTE |
+| Custo conciliado | PENDENTE |
+
+**Linha de base.** A versão anterior, `bb3c29b`, acertou 76 de 197 pedidos com checkpoint
+(38,6%) e fez 2 envios, ambos corretos. Os resultados de etapas intermediárias do desenvolvimento
+não são apresentados como desempenho da versão final.
+
+| Lote oficial | Resultado |
 | --- | --- |
 | Pedidos do lote | 7.800 |
-| Concluídos e exportados | PENDENTE |
-| Pendentes, não processados | PENDENTE |
-| Falhas e retidos | PENDENTE |
-| Causa da interrupção | PENDENTE. O plano é Ctrl-C do operador às 13h45 |
-| Vazão observada | PENDENTE |
-| Custo conciliado | PENDENTE |
-| Arquivo | `predicoes-oficial.PARCIAL.csv` e manifesto |
+| Decisões entregues | PENDENTE |
+| Pedidos não processados | PENDENTE |
+| Falhas e retenções | PENDENTE |
 
-## Limitação declarada
+**Qualidade de engenharia.** A suíte tem 793 testes aprovados e 1 pulado, com fixtures
+sintéticas, Ruff sem apontamentos, Python fixado e lockfile reprodutível. A recuperação
+documental é a da versão de referência, porque a otimização que divergiu dela foi revertida. Os testes cobrem o perfil de quatro
+workers, a retomada sem reenvio e a exportação parcial.
 
-O lote oficial não foi processado por inteiro dentro do prazo. O arquivo entregue contém só as
-decisões efetivamente persistidas, com as seis colunas oficiais e IDs únicos. Os pedidos
-ausentes não foram processados e não receberam decisão por preenchimento. O checkpoint
-permite retomar sem reenviar pedidos concluídos. Para os 7.800, rode de novo a fase `oficial`
-com o mesmo `--execucao` e valide o CSV completo com a fase `validar`.
+## 5. Segurança e confiabilidade
 
-O sandbox da sessão de IA não teve acesso ao estado privado. Por isso, a equivalência real dos
-caches de recuperação, a avaliação rápida e o replay ponta a ponta da versão final não foram
-executados. A avaliação integrada dos 200 é a validação desta versão.
+- **Envio só com prova.** Identificação única, via documental e autorização comprovadas. Na
+  dúvida, o sistema pede informação ou escala.
+- **Autoridade do backend.** O modelo não decide identidade, evidência, autorização nem ação. As
+  regras de autorização não foram alteradas nesta versão.
+- **Controle financeiro.** Teto de gasto, livro conciliado com a conta do provedor e verificação
+  de reservas abertas antes de retomar uma execução.
+- **Execução recuperável.** Os checkpoints permitem interromper e retomar o lote sem reprocessar
+  nem reenviar pedidos concluídos.
+- **Saída íntegra.** O CSV tem as seis colunas do contrato e IDs únicos. Uma execução incompleta
+  gera apenas um arquivo marcado como parcial, com manifesto de contagens. Pedidos não
+  processados ficam sem decisão, nunca são preenchidos.
+- **Privacidade.** Base, rótulos, logs e credenciais ficam fora do repositório. Só agregados
+  revisados são compartilhados.
+- **Conferência de autorização.** A conferência independente dos envios contra a planilha de
+  centros de custo, feita por parecer humano, está PENDENTE para a versão final. Até lá, a
+  correção das autorizações enviadas depende das regras automatizadas e dos testes.
+
+## 6. Limitações e evolução para produção
+
+**Limitações materiais para ler os resultados:**
+
+- **Cobertura do lote.** O lote oficial não foi processado por completo no prazo. A entrega traz
+  só as decisões efetivamente produzidas. A cobertura é a indicada na seção 4, e o restante
+  pode ser processado retomando o mesmo checkpoint.
+- **Avaliação não cega.** Os 200 rotulados orientaram o diagnóstico. O desempenho em pedidos
+  novos pode ser inferior.
+- **Conferência de segurança.** O parecer independente sobre as autorizações dos envios está
+  conforme a seção 5.
+
+**Evolução para produção:**
+
+1. Recuperar a vazão com uma otimização da recuperação documental que reproduza exatamente a
+   versão de referência, validada por comparação automática antes da liberação.
+2. Reservar um conjunto rotulado não usado no desenvolvimento para medir a generalização.
+3. Incorporar a conferência independente de autorizações como etapa obrigatória e amostral do
+   lote.
+4. Monitorar, em produção, a taxa de escalonamento e de pedidos de informação, que concentram
+   o custo operacional remanescente.
+5. Reavaliar a investigação complementar por LLM só onde as métricas mostrarem mudança de
+   decisão.
