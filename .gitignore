@@ -19,3 +19,7 @@ __pycache__/
 *.eml
 *.zip
 HANDOFF_FINAL.md
+
+# Entregável de predições, incluído só após inspeção por scripts/preparar_entrega.py
+!/entrega/predicoes.csv
+!/entrega/predicoes-oficial.PARCIAL.csv

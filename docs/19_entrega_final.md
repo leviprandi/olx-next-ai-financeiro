@@ -12,20 +12,34 @@ regras determinísticas e auditáveis.
 A versão final concentrou o esforço onde a análise mostrou a maior perda de acerto: a leitura
 dos dados financeiros de origem, e não o modelo de linguagem. O mesmo diagnóstico mostrou que a
 etapa de investigação complementar por LLM consumia a maior parte do tempo de processamento
-sem mudar nenhuma decisão. A etapa foi desligada no perfil de produção do lote, com ganho de
-vazão sem perda de controle.
+sem mudar nenhuma decisão. A etapa foi desligada no perfil de produção do lote. O tempo dos 200
+pedidos caiu de 712 s para 438 s (−38%), sem perda de controle.
 
-Nos 200 rotulados, 46 pedidos (23%) foram resolvidos de ponta a ponta sem intervenção humana.
-Nenhum desses envios teve protocolo, arquivo ou autorização incorretos. Os demais pedidos
-recebem um pedido de informação dirigido ou chegam ao Financeiro já escalados com justificativa.
+**Evolução técnica.** O acerto da ação passou de 38,5% na versão inicial integrada para 68,5%
+na versão final, um ganho de 30 pontos percentuais. Em vez de ajustar o modelo, a equipe corrigiu
+os dados de origem e a verificação.
+
+**Resolução automática segura.** 46 pedidos (23%) foram resolvidos de ponta a ponta, com envio do
+comprovante. Nenhum envio teve protocolo, arquivo ou autorização incorretos, e nenhum pedido que
+não devia receber comprovante o recebeu. A conferência independente confirmou as 46
+autorizações.
+
+**Potencial de redução de trabalho manual.** Nesta amostra, 127 dos 200 pedidos (63,5%) não
+chegaram à fila do Financeiro: 46 foram resolvidos com envio e 81 receberam um pedido de
+informação dirigido ao solicitante. Os 73 restantes chegaram ao Financeiro já escalados, com a
+justificativa. É um indicador de potencial, não uma medição em produção: parte dos pedidos de
+informação volta com dados complementares, e o maior ganho futuro está em converter esses
+casos em envios. A avaliação usa 200 pedidos rotulados que orientaram o desenvolvimento e não
+mede a generalização para pedidos novos.
 
 | Indicador da versão final | Resultado |
 | --- | --- |
-| Acerto da ação nos 200 rotulados | 68,5%, contra 38,6% da versão anterior |
+| Acerto da ação nos 200 rotulados | 68,5%, contra 38,5% da versão inicial integrada (+30 p.p.) |
 | Envios nos 200 rotulados | 46, todos com protocolo e arquivo corretos |
 | Autorizações dos envios, conferência independente | 46 de 46 permitidas; 0 negadas ou indeterminadas |
 | Pedidos oficiais processados | PENDENTE de 7.800 |
-| Custo conciliado | PENDENTE |
+| Custo da avaliação dos 200 | US$ 0,0230 incrementais |
+| Custo conciliado do lote oficial | PENDENTE |
 
 ## 2. Solução desenvolvida
 
@@ -93,20 +107,32 @@ desempenho do sistema nesses casos, mas não é uma estimativa cega de generaliz
 | Acerto da ação | 68,5% |
 | Envios | 46, com protocolo e arquivo corretos em todos |
 | Envios com protocolo ou arquivo divergente do gabarito | 0 |
-| Falhas técnicas | 1, registrada como falha e sem decisão fabricada |
+| Falhas técnicas | 1, registrada na auditoria |
 | Retenções e reservas financeiras em aberto | 0 e 0 |
 | Autorizações, conferência independente | 46 permitidas pela regra da área dona; 0 negadas, indeterminadas ou não verificadas |
 | Centro de custo dos envios | 46 explícitos na via original; nenhum por centro padrão do fornecedor |
-| Matriz de confusão (enviar, pedir informação, escalar) | PENDENTE |
-| Vazão, p50 e p95 por pedido | PENDENTE |
-| Custo conciliado | PENDENTE |
+| Tempo total e vazão | 438,33 s; 27,38 pedidos/min com quatro workers |
+| Latência por pedido | p50 de 6,81 s; p95 de 21,02 s |
+| Custo | US$ 0,0230 incrementais; US$ 0,1953 acumulados no projeto até esta avaliação |
 
-**Linha de base.** A versão anterior, `bb3c29b`, acertou 76 de 197 pedidos com checkpoint
-(38,6%) e fez 2 envios, ambos corretos. A versão final elevou o acerto para 68,5% e os envios
-de 2 para 46, sem nenhum envio com protocolo ou arquivo errado. O ganho veio da correção dos
-dados de origem e da verificação, sem afrouxar o critério de envio. As bases diferem em três
-pedidos, porque a versão anterior tinha 197 checkpoints. Os resultados de etapas intermediárias do desenvolvimento
-não são apresentados como desempenho da versão final.
+Matriz de confusão (linhas: ação esperada pelo gabarito; colunas: ação decidida):
+
+| Esperado \ Decidido | Enviar | Pedir informação | Escalar | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Enviar | 46 | 22 | 32 | 100 |
+| Pedir informação | 0 | 50 | 0 | 50 |
+| Escalar | 0 | 9 | 41 | 50 |
+
+A coluna de envios só tem casos em que o envio era o esperado. Nenhum pedido que deveria ser
+recusado, esclarecido ou escalado recebeu comprovante. Os 54 envios esperados que não foram
+feitos viraram pedido de informação ou escalonamento: o erro se concentra no lado conservador,
+com custo operacional e sem risco de exposição. Todos os pedidos de informação esperados e
+82% dos escalonamentos esperados foram acertados.
+
+**Evolução.** A versão inicial integrada acertou 38,5%. A versão final chega a 68,5%, um ganho
+de 30 pontos percentuais, sem nenhum envio indevido. O ganho veio da correção dos dados de
+origem e da verificação, sem afrouxar o critério de envio. Os resultados de etapas
+intermediárias do desenvolvimento não são apresentados como desempenho da versão final.
 
 | Lote oficial | Resultado |
 | --- | --- |

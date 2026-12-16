@@ -104,3 +104,22 @@ PYTHONPATH=src:. uv run --locked python -m evaluation.lote_privado exportar-parc
   --execucao "$RESULTADOS/exec-7800-contingencial.db" --saida "$RESULTADOS/saida-parcial" \
   --sem-investigacao-llm
 ```
+
+## Inclusão do CSV no repositório
+
+O `.gitignore` bloqueia todo CSV, com exceção explícita só para `entrega/predicoes.csv` e
+`entrega/predicoes-oficial.PARCIAL.csv`. O CSV entra no repositório apenas pelo inspetor, que
+confere:
+
+- as seis colunas e as células seguras do contrato;
+- IDs únicos, todos do lote oficial e nenhum dos 200 rotulados;
+- o manifesto do parcial;
+- a ausência de e-mails, sequências longas de dígitos, termos bancários e nomes de solicitantes
+  nos textos públicos.
+
+Se o CSV for recusado, nada é copiado.
+
+```bash
+PYTHONPATH=src:. uv run --locked python scripts/preparar_entrega.py \
+  "$RESULTADOS/saida/predicoes-oficial.PARCIAL.csv" "$ROOT" "$SNAPSHOT" "$GOLD"
+```
