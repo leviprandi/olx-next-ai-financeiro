@@ -1,0 +1,62 @@
+{
+  "candidato": "olx-next-ai-v1.3",
+  "commit_base_v12": "4a6908c6427aaa62df52cf357d45520abf1bfe9f",
+  "commit_candidato": "b8ec3350045cf34a8abc509d92e0a9f03f1acf6b",
+  "arvore_limpa": true,
+  "codigo_sha256": "6c1b78fad3c0b4ab2b77384e34eac513009caec17f40980aaf5b9e449c645167",
+  "skill_sha256": "4b655f2e1b649ef05f602de055384bed6bcf275cbf3a9469b3c59c11e059858c",
+  "skill_sha256_no_commit_v12": "4b655f2e1b649ef05f602de055384bed6bcf275cbf3a9469b3c59c11e059858c",
+  "perfil": {
+    "modelo": "deepseek/deepseek-v4.1-flash-1214",
+    "endpoint": "deepinfra/fp8",
+    "orcamento_nano_usd": 5000000000
+  },
+  "limites": {
+    "interpretation_corrections": 1,
+    "investigation_turns": 4,
+    "tool_attempts": 4,
+    "tools_per_turn": 1,
+    "max_idle_turns": 2,
+    "summaries_per_return": 20,
+    "concurrency": 1
+  },
+  "uv_lock_sha256": "33c40d619ec5b293517bb3d11502ff87819c26d1ae98f394bc526803ccf2760f",
+  "artefatos_historicos": [
+    {
+      "artefato": "recibo-v12-auditoria.gIdRiS",
+      "sha256": "1a33880dcdae52a930647bf676516dfbc8f45fce4e2b69767966df172b40a647",
+      "bytes": 1130,
+      "commit_v12": "4a6908c6427aaa62df52cf357d45520abf1bfe9f",
+      "prova_commit": "retrospectiva_do_operador"
+    },
+    {
+      "artefato": "recibo-v12-real.Jl829f",
+      "sha256": "6ed45cd19ee169a257df79c5d60e811e520db12ce19f92fc5be255baa9de27c9",
+      "bytes": 52448,
+      "skill_sha256_registrada": "4b655f2e1b649ef05f602de055384bed6bcf275cbf3a9469b3c59c11e059858c",
+      "snapshot_registrado": "snap-17ad41c8f0dd55db2fbc4b457a614c58dd6a25e4ac36661485dd5491a1341ae8",
+      "skill_confere_com_commit_v12": true,
+      "prova_skill_snapshot": "contemporanea",
+      "commit_v12": "4a6908c6427aaa62df52cf357d45520abf1bfe9f",
+      "prova_commit": "retrospectiva_do_operador"
+    },
+    {
+      "artefato": "recibo-v12-sonda.1Lt07h",
+      "sha256": "d144d1e77e1ad2691dd8583f138701e7e2df122d1009183334db18713ea58e8e",
+      "bytes": 1406,
+      "commit_v12": "4a6908c6427aaa62df52cf357d45520abf1bfe9f",
+      "prova_commit": "retrospectiva_do_operador"
+    },
+    {
+      "artefato": "execucao-sintetica-v12.db",
+      "sha256": "7328431f6ddf5bf133fbc99f571001343de32e834885d8f9d270fccfa312b8c5",
+      "bytes": 307200,
+      "skill_sha256_registrada": "4b655f2e1b649ef05f602de055384bed6bcf275cbf3a9469b3c59c11e059858c",
+      "snapshot_registrado": "snap-17ad41c8f0dd55db2fbc4b457a614c58dd6a25e4ac36661485dd5491a1341ae8",
+      "skill_confere_com_commit_v12": true,
+      "prova_skill_snapshot": "contemporanea",
+      "commit_v12": "4a6908c6427aaa62df52cf357d45520abf1bfe9f",
+      "prova_commit": "retrospectiva_do_operador"
+    }
+  ]
+}
