@@ -35,6 +35,7 @@ obrigatórias e a política de decisão seguem ativas com quatro workers.
 | Arquitetura e intervenção humana | [Decisões arquiteturais](docs/05_decisoes_arquiteturais.md) e [regras de negócio](docs/03_regras_negocio.md). |
 | Testes | `tests/` e comandos de reprodução acima. |
 | Qualidade dos dados | [Correção financeira](docs/14_pacote_2c_correcao_financeira.md) e [validação do candidato](docs/18_validacao_candidato_final.md). As métricas desta versão dependem do replay privado. |
-| Predições | `predicoes.csv`, a gerar e validar após a liberação dos 7.800 pelo candidato. |
+| Predições | Lote oficial parcial, com contagem e limitação em [entrega final](docs/19_entrega_final.md). |
+| Entrega final | [Estado, métricas e limitações](docs/19_entrega_final.md). |
 | Registro de IA | [Registro de uso de IA](docs/08_registro_uso_ia.md). |
 | Custos | [Experimentos](docs/06_experimentos.md) e o relatório com contabilidade conciliada da avaliação privada desta versão. |
