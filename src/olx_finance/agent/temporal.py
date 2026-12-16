@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from olx_finance.contracts.request import SAO_PAULO
-from olx_finance.data.query import contextual_civil_date
+from olx_finance.data.query import contextual_civil_date, numeric_month_range
 
 MONTHS = {
     "janeiro": 1,
@@ -130,6 +130,12 @@ def resolve_date(literal: str, reference_at: datetime) -> DateWindow | None:
     if match := _PARTIAL.fullmatch(text):
         found = _contextual_year(int(match[2]), int(match[1]), today)
         return None if found is None else DateWindow(found, found)
+    try:
+        numeric_month = numeric_month_range(literal.strip())
+    except ValueError:
+        return None
+    if numeric_month is not None:
+        return DateWindow(numeric_month.lower, numeric_month.upper)
     if match := _WORDED.fullmatch(text):
         month = MONTHS.get(match[2])
         if month is None:

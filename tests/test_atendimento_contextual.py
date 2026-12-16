@@ -122,6 +122,21 @@ def test_via_anterior_vazia_nao_mascara_contradicao_da_segunda_via(tmp_path):
     assert result.row.acao == Action.SEND and result.decision.references.protocols == (P4,)
 
 
+def test_mes_numerico_atende_pagamentos_nos_dois_limites_do_intervalo(tmp_path):
+    rows = (
+        line(P4, date="01/02/2024", amount="375,00"),
+        line(P5, date="31/01/2024", amount="375,00"),
+        line(P7, date="29/02/2024", amount="390,00"),
+        line(P8, date="01/03/2024", amount="390,00"),
+    )
+    store = rebuilt(dataset.__wrapped__(tmp_path), {TXT: "\n".join((HEADER, *rows))})
+    for amount, expected in (("375,00", P4), ("390,00", P7)):
+        result, _ = process_request(store, clue(Clue.DATE, "02/2024"), clue(Clue.AMOUNT, amount))
+        assert result.row.acao == Action.SEND and result.decision.references.protocols == (
+            expected,
+        )
+
+
 @pytest.mark.parametrize("layout", ("txt", "xml", "xlsx"))
 def test_a01_registro_sem_relacao_preserva_as_decisoes(tmp_path, layout):
     baseline = rebuilt(dataset.__wrapped__(tmp_path / "controle"), contextual_files())

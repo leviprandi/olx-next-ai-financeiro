@@ -34,6 +34,13 @@ def month_range(year: int, month: int) -> Range:
     return Range(date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1]))
 
 
+def numeric_month_range(text: str) -> Range | None:
+    """Retorna o mês civil de uma menção MM/AAAA, com o ano explícito."""
+    if match := re.fullmatch(r"(\d{1,2})/(\d{4})", text):
+        return month_range(int(match[2]), int(match[1]))
+    return None
+
+
 def contextual_civil_date(month: int, day: int, reference: date) -> date:
     """Dia/mês sem ano segue o contexto de um comprovante de pagamento passado."""
     candidate = date(reference.year, month, day)
@@ -63,8 +70,8 @@ def date_range(literal: str, reference: date) -> Range:
     if match := re.fullmatch(r"(\d{1,2})/(\d{1,2})", text):
         day = contextual_civil_date(int(match[2]), int(match[1]), reference)
         return Range(day, day)
-    if match := re.fullmatch(r"(\d{1,2})/(\d{4})", text):
-        return month_range(int(match[2]), int(match[1]))
+    if window := numeric_month_range(text):
+        return window
     if match := re.fullmatch(r"(\d{4})-(\d{2})", text):
         return month_range(int(match[1]), int(match[2]))
     if match := re.fullmatch(r"(?:(?:em|mes de) )?(\d{1,2} de )?([a-z]+)(?: de (\d{4}))?", plain):

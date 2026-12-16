@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -6,6 +6,7 @@ from olx_finance.agent.temporal import date_precision, parse_money, resolve_date
 
 # Quarta-feira 2 de dezembro de 2026, 12h em São Paulo.
 from olx_finance.contracts.request import SAO_PAULO
+from olx_finance.data.query import date_range
 
 REF = datetime(2026, 12, 2, 12, tzinfo=SAO_PAULO)
 
@@ -30,9 +31,30 @@ def test_relative_and_partial_dates(literal, start, end):
     assert (window.start, window.end) == (start, end)
 
 
-@pytest.mark.parametrize("literal", ["31/02", "99/99/2026", "alguma data"])
+@pytest.mark.parametrize(
+    "literal", ["31/02", "99/99/2026", "13/2026", "00/2026", "02/0000", "09/2026.", "alguma data"]
+)
 def test_unresolvable_dates_are_none_not_guessed(literal):
     assert resolve_date(literal, REF) is None
+
+
+@pytest.mark.parametrize(
+    "literal,start,end",
+    [
+        ("02/2024", date(2024, 2, 1), date(2024, 2, 29)),
+        ("2/2027", date(2027, 2, 1), date(2027, 2, 28)),
+        ("12/2026", date(2026, 12, 1), date(2026, 12, 31)),
+    ],
+)
+def test_numeric_month_matches_retrieval_and_includes_both_limits(literal, start, end):
+    retrieval = date_range(literal, REF.date())
+    verification = resolve_date(literal, REF)
+    assert (
+        (retrieval.lower, retrieval.upper) == (verification.start, verification.end) == (start, end)
+    )
+    assert verification.contains(start) and verification.contains(end)
+    assert not verification.contains(start - timedelta(days=1))
+    assert not verification.contains(end + timedelta(days=1))
 
 
 def test_week_near_year_boundary_uses_local_calendar():
@@ -43,6 +65,7 @@ def test_week_near_year_boundary_uses_local_calendar():
 
 def test_precision_classification():
     assert date_precision("11/09") == "parcial"
+    assert date_precision("09/2026") == "parcial"
     assert date_precision("11/09/2026") == "exata"
     assert date_precision("semana passada") == "relativa"
     assert date_precision("março") == "relativa"
