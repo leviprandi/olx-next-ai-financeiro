@@ -723,3 +723,50 @@ def test_interrupcao_do_operador_exporta_somente_parcial_marcado(tmp_path, make,
     eligible = len(env.requests) - sum(label == "invalido" for label, *_ in env.batch)
     assert resumed["estado"] == "completo" and sent <= len(env.sent) == eligible
     assert (tmp_path / "parcial/predicoes-oficial.csv").exists()
+
+
+def test_exportacao_offline_dos_checkpoints_sem_provedor(tmp_path, make, monkeypatch):
+    import csv as _csv
+
+    from evaluation import lote_privado
+    from olx_finance.execution.runner import BatchRunner
+
+    env = make()
+    original = BatchRunner.run
+
+    def run_then_interrupt(self, limit=None):
+        original(self, limit=3)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(BatchRunner, "run", run_then_interrupt)
+    common = dict(store=env.store, requests=env.requests, ids=set(env.requests))
+    lote_privado.execute_batch(
+        backend=env.backend,
+        execution=tmp_path / "d.db",
+        out=tmp_path / "a",
+        phase="oficial",
+        investigation_enabled=False,
+        **common,
+    )
+    sent = len(env.sent)
+    manifest = lote_privado.export_checkpoints(
+        execution=tmp_path / "d.db",
+        out=tmp_path / "b",
+        phase="oficial",
+        investigation_enabled=False,
+        **common,
+    )
+    assert len(env.sent) == sent and manifest["estado"] == "INCOMPLETO_NAO_E_LOTE_FINAL"
+    with (tmp_path / "b/predicoes-oficial.PARCIAL.csv").open(encoding="utf-8") as handle:
+        rows = list(_csv.reader(handle))
+    ids = [row[0] for row in rows[1:]]
+    assert len(rows[0]) == 6 and len(ids) == len(set(ids)) == manifest["linhas_concluidas"] > 0
+    assert set(ids) < set(env.requests)
+    with pytest.raises(ConfigurationMismatch):
+        lote_privado.export_checkpoints(
+            execution=tmp_path / "d.db",
+            out=tmp_path / "c",
+            phase="oficial",
+            investigation_enabled=True,
+            **common,
+        )

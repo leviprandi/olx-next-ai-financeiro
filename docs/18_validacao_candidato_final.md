@@ -91,3 +91,16 @@ com estado `INCOMPLETO`. Também grava `avaliacao-oficial.json` e exporta soment
 comando com o mesmo `--execucao` retoma a fila sem reenviar pedidos concluídos. Entregue o arquivo
 parcial com o nome e a contagem reais. Declare que as linhas ausentes não foram processadas e não
 as preencha.
+
+Se o processo terminar sem o Ctrl-C (terminal fechado ou `kill`), exporte o parcial sem provedor
+e sem credencial. A fase `exportar-parcial` lê os checkpoints do `--execucao` e exige a mesma
+configuração. Ela recusa a exportação enquanto o lote ainda segura o lock. O manifesto
+`.PARCIAL.csv.manifesto.json` traz as linhas concluídas e as contagens por estado: concluídos,
+pendentes, falhos e retidos.
+
+```bash
+PYTHONPATH=src:. uv run --locked python -m evaluation.lote_privado exportar-parcial \
+  --root "$ROOT" --db "$SNAPSHOT" --gold "$GOLD" \
+  --execucao "$RESULTADOS/exec-7800-contingencial.db" --saida "$RESULTADOS/saida-parcial" \
+  --sem-investigacao-llm
+```

@@ -78,7 +78,24 @@ def execute_batch(
     investigation_enabled: bool = True,
 ) -> dict:
     """Processa ``ids`` com o runner supervisionado; nunca recebe o gabarito."""
-    config = {
+    config = batch_config(store, requests, ids, phase, workers, investigation_enabled)
+    return _run_batch(
+        store,
+        backend,
+        requests,
+        ids,
+        execution,
+        out,
+        phase,
+        workers,
+        limit,
+        investigation_enabled,
+        config,
+    )
+
+
+def batch_config(store, requests, ids, phase, workers=4, investigation_enabled=True) -> dict:
+    return {
         "fase": phase,
         "snapshot": store.snapshot(),
         "perfil": profile(),
@@ -91,6 +108,33 @@ def execute_batch(
             skill_sha256=load_skill()[1], snapshot=store.snapshot()
         ),
     }
+
+
+def export_checkpoints(
+    *, store, requests, ids, execution: Path, out: Path, phase: str, investigation_enabled: bool
+) -> dict:
+    """Exporta só o que já está persistido, sem provedor; a mesma configuração é exigida."""
+    if not execution.exists():
+        raise SystemExit("banco de execução inexistente")
+    config = batch_config(store, requests, ids, phase, 4, investigation_enabled)
+    with closing(ExecutionStore(execution, config)) as queue:
+        out.mkdir(parents=True, exist_ok=True)
+        return export_partial(queue, out / f"predicoes-{phase}.PARCIAL.csv")
+
+
+def _run_batch(
+    store,
+    backend,
+    requests,
+    ids,
+    execution,
+    out,
+    phase,
+    workers,
+    limit,
+    investigation_enabled,
+    config,
+) -> dict:
     with closing(ExecutionStore(execution, config)) as queue:
         queue.enqueue(sorted(ids))
         done = len(queue.results())
@@ -168,7 +212,7 @@ def validate_csv(path: Path, expected: set[str]) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("fase", choices=("avaliar-200", "oficial", "validar"))
+    parser.add_argument("fase", choices=("avaliar-200", "oficial", "validar", "exportar-parcial"))
     for name in ("root", "db", "gold", "execucao", "saida", "livro"):
         parser.add_argument(f"--{name}", type=Path, required=name != "livro")
     parser.add_argument("--split", type=Path, help="partição 120/80 (análise complementar)")
@@ -192,6 +236,18 @@ def main() -> None:
     ids = set(gold) if args.fase == "avaliar-200" else set(requests) - set(gold)
     if args.fase == "validar":
         print(json.dumps(validate_csv(args.csv, ids), ensure_ascii=False))
+        return
+    if args.fase == "exportar-parcial":
+        manifest = export_checkpoints(
+            store=store,
+            requests=requests,
+            ids=ids,
+            execution=external_path(args.execucao),
+            out=external_path(args.saida),
+            phase="oficial",
+            investigation_enabled=not args.sem_investigacao_llm,
+        )
+        print(json.dumps(manifest, ensure_ascii=False, indent=2))
         return
     if not args.privacidade_confirmada:
         parser.error("exige confirmação das configurações de privacidade da conta")
