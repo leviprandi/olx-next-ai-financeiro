@@ -45,6 +45,13 @@ from .clues import Clues, Compat, amount_window, extract_clues, protocol_key
 from .directory import OrgDirectory, normalize_center
 
 CRITICAL_FIELDS = ("protocol", "supplier_id", "payment_date", "amount_cents")
+_VIA_FIELDS = (*CRITICAL_FIELDS, "copy_number")
+_CLUE_FACTS = {
+    Clue.SUPPLIER: "supplier_id",
+    Clue.TAX_ID: "supplier_id",
+    Clue.DATE: "payment_date",
+    Clue.AMOUNT: "amount_cents",
+}
 _STATE_RANK = {
     SourceState.INTACT: 0,
     SourceState.RECOVERED_VALIDATED: 1,
@@ -72,7 +79,7 @@ def _present(fact) -> bool:
 
 def _valid_via(occurrence: PaymentOccurrence) -> bool:
     return occurrence.source.state != SourceState.QUARANTINED and all(
-        _present(getattr(occurrence, name)) for name in (*CRITICAL_FIELDS, "copy_number")
+        _present(getattr(occurrence, name)) for name in _VIA_FIELDS
     )
 
 
@@ -134,9 +141,9 @@ def select_via(candidate: PaymentCandidate, retrieval: RetrievalResult) -> Selec
     valid = [o for o in group if _valid_via(o)]
     # Uma via de número desconhecido só pode superar a selecionada se esta não for a segunda.
     unknown_via = any(not _present(o.copy_number) for o in ordered) and top_number < 2
-    issues = {i.issue_id: i for i in retrieval.issues}
-    registered = [issues[i] for i in candidate.issue_ids if i in issues]
     if not valid or unknown_via:
+        issues = {i.issue_id: i for i in retrieval.issues}
+        registered = [issues[i] for i in candidate.issue_ids if i in issues]
         if not any(i.kind in _DEFECTS for i in registered):
             raise VerificationError(
                 DecisionReason.QUALITY, "via mais recente inválida sem defeito registrado"
@@ -360,7 +367,15 @@ class DeterministicVerifier:
                 return None if window is None or cents is None else window.contains(cents)
 
     def _compatibility(
-        self, request, clues, candidate, retrieval, occurrences, *, ignore_center=False
+        self,
+        request,
+        clues,
+        candidate,
+        retrieval,
+        occurrences,
+        *,
+        ignore_center=False,
+        dismissed_fields=None,
     ):
         # Afirmações distintas são cumulativas. Alternativas do mesmo campo formam
         # uma disjunção. Evidência desconhecida mantém a hipótese aberta.
@@ -369,9 +384,14 @@ class DeterministicVerifier:
         for mention in clues.material:
             if ignore_center and mention.field == Clue.COST_CENTER:
                 continue
-            values = [
-                self._matches(request, mention, candidate, via, retrieval) for via in occurrences
-            ]
+            values = []
+            for via in occurrences:
+                match = self._matches(request, mention, candidate, via, retrieval)
+                if match is None and dismissed_fields:
+                    origin = (via.source.file_id, via.source.position)
+                    if _CLUE_FACTS.get(mention.field) in dismissed_fields.get(origin, ()):
+                        continue
+                values.append(match)
             hit = True if True in values else None if None in values else False
             if mention.status == MentionStatus.ALTERNATIVE:
                 alternatives[mention.field].append(hit)
@@ -394,6 +414,41 @@ class DeterministicVerifier:
         if False in outcomes:
             return Compat.INCOMPATIBLE
         return Compat.UNKNOWN if None in outcomes else Compat.COMPATIBLE
+
+    def _refuted_with_prior_gaps(self, request, clues, candidate, retrieval, via, blockers):
+        if not isinstance(via, SelectedVia) or via.disagreement:
+            return False
+        dismissed_fields = defaultdict(set)
+        for issue in blockers:
+            if "supplier_name" in issue.affected_fields or not _dismissible(
+                issue, candidate, via.occurrence
+            ):
+                return False
+            dismissed_fields[issue.source.file_id, issue.source.position].update(
+                issue.affected_fields
+            )
+        for occurrence in candidate.occurrences:
+            origin = (occurrence.source.file_id, occurrence.source.position)
+            if occurrence.source.state == SourceState.QUARANTINED or any(
+                not _present(getattr(occurrence, field))
+                and field not in dismissed_fields.get(origin, ())
+                for field in _VIA_FIELDS
+            ):
+                return False
+        # Conserva todos os fatos conhecidos e o voto da via selecionada. Só uma
+        # lacuna dispensável pode deixar de mascarar uma contradição demonstrada.
+        return (
+            self._compatibility(
+                request,
+                clues,
+                candidate,
+                retrieval,
+                candidate.occurrences,
+                ignore_center=True,
+                dismissed_fields=dismissed_fields,
+            )
+            == Compat.INCOMPATIBLE
+        )
 
     # --- IDP-06 -----------------------------------------------------------------------
     def verify(
@@ -425,15 +480,60 @@ class DeterministicVerifier:
         if interpretation.intent != Intent.RECEIPT or not sufficient:
             return result(IdentificationStatus.INSUFFICIENT_INFORMATION)
         complete, failed_issue_ids = _coverage_state(retrieval)
-        plausible = [
-            c
-            for c in retrieval.candidates
-            if self._compatibility(request, clues, c, retrieval, c.occurrences, ignore_center=True)
-            != Compat.INCOMPATIBLE
-        ]
+        by_id = {i.issue_id: i for i in retrieval.issues}
+        blockers_by_origin = defaultdict(set)
+        blockers_by_scope = defaultdict(set)
+        for issue in retrieval.issues:
+            if issue.kind in _DEFECTS or issue.kind == IssueKind.MATERIAL_CONFLICT:
+                if issue.source is not None:
+                    blockers_by_origin[issue.source.file_id, issue.source.position].add(
+                        issue.issue_id
+                    )
+                if issue.scope is not None:
+                    blockers_by_scope[issue.scope].add(issue.issue_id)
+
+        selections = {}
+
+        def selection(candidate):
+            key = candidate.candidate_id
+            if key not in selections:
+                try:
+                    selections[key] = select_via(candidate, retrieval)
+                except (_Defect, VerificationError) as error:
+                    selections[key] = error
+            return selections[key]
+
         # O backend já confrontou o auxiliar com o pedido e com as vias.
         # Ele não vira candidato identificado, mas seu defeito pode impedir a decisão.
-        plausible = [candidate for candidate in plausible if candidate.protocol]
+        plausible = []
+        for candidate in retrieval.candidates:
+            if not candidate.protocol:
+                continue
+            compat = self._compatibility(
+                request, clues, candidate, retrieval, candidate.occurrences, ignore_center=True
+            )
+            if compat == Compat.INCOMPATIBLE:
+                continue
+            if (
+                compat == Compat.UNKNOWN
+                and complete
+                and len(candidate.occurrences) > 1
+                and any(by_id[i].kind == IssueKind.INVALID_FIELD for i in candidate.issue_ids)
+            ):
+                blocker_ids = set(candidate.issue_ids)
+                blocker_ids.update(blockers_by_scope.get(f"protocolo:{candidate.protocol}", ()))
+                blocker_ids.update(blockers_by_scope.get(f"vinculo:{candidate.protocol}", ()))
+                for occurrence in candidate.occurrences:
+                    origin = (occurrence.source.file_id, occurrence.source.position)
+                    blocker_ids.update(blockers_by_origin.get(origin, ()))
+                blockers = (
+                    by_id[i] for i in blocker_ids if by_id[i].kind != IssueKind.VERIFIED_DUPLICATE
+                )
+                if self._refuted_with_prior_gaps(
+                    request, clues, candidate, retrieval, selection(candidate), blockers
+                ):
+                    continue
+            plausible.append(candidate)
         plausible_ids = {c.candidate_id for c in plausible}
         excluded = [
             c for c in retrieval.candidates if c.protocol and c.candidate_id not in plausible_ids
@@ -443,14 +543,9 @@ class DeterministicVerifier:
             for candidate in plausible
             for source in verified_duplicate_sources(retrieval, candidate.protocol)
         }
-        pre_via = None
-        if len(plausible) == 1:
-            try:
-                pre_via = select_via(plausible[0], retrieval).occurrence
-            except _Defect, VerificationError:
-                pre_via = None
+        selected = selection(plausible[0]) if len(plausible) == 1 else None
+        pre_via = selected.occurrence if isinstance(selected, SelectedVia) else None
         attached = {i for c in retrieval.candidates if c.protocol for i in c.issue_ids}
-        by_id = {i.issue_id: i for i in retrieval.issues}
         dismissed = (
             {i for i in plausible[0].issue_ids if _dismissible(by_id[i], plausible[0], pre_via)}
             if pre_via is not None
@@ -573,12 +668,13 @@ class DeterministicVerifier:
         elif len(alternative_fields) > 1 or (interpretation.ambiguities and not clues.protocols):
             return result(IdentificationStatus.INSUFFICIENT_INFORMATION, ids, leads=leads)
         candidate = plausible[0]
-        try:
-            via = select_via(candidate, retrieval)
-        except _Defect as defect:
+        if isinstance(selected, _Defect):
             return result(
-                IdentificationStatus.INCONCLUSIVE_DEFECT, ids, False, defect.issue_ids, (), leads
+                IdentificationStatus.INCONCLUSIVE_DEFECT, ids, False, selected.issue_ids, (), leads
             )
+        if isinstance(selected, VerificationError):
+            raise selected
+        via = selected
         center = self.effective_center(candidate, via.occurrence, retrieval)
         selected_compat = self._compatibility(
             request, clues, candidate, retrieval, (via.occurrence,)

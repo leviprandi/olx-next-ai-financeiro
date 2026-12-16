@@ -111,6 +111,17 @@ def process_request(store, *hints, sender="um@example.test", replies=()):
     return result, backend
 
 
+def test_via_anterior_vazia_nao_mascara_contradicao_da_segunda_via(tmp_path):
+    rows = (
+        line(P4, date="20/11/2026", amount="375,00"),
+        line(P5, date="20/11/2026", amount=""),
+        line(P5, date="20/11/2026", amount="-375,00").removesuffix("1") + "2",
+    )
+    store = rebuilt(dataset.__wrapped__(tmp_path), {TXT: "\n".join((HEADER, *rows))})
+    result, _ = process_request(store, clue(Clue.DATE, "20/11/2026"), clue(Clue.AMOUNT, "+375,00"))
+    assert result.row.acao == Action.SEND and result.decision.references.protocols == (P4,)
+
+
 @pytest.mark.parametrize("layout", ("txt", "xml", "xlsx"))
 def test_a01_registro_sem_relacao_preserva_as_decisoes(tmp_path, layout):
     baseline = rebuilt(dataset.__wrapped__(tmp_path / "controle"), contextual_files())

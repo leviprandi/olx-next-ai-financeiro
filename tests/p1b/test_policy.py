@@ -8,7 +8,8 @@ from pydantic import ValidationError
 from olx_finance.contracts.interpretation import Clue
 from olx_finance.contracts.policy import Action, AuthorizationStatus, DecisionReason
 from olx_finance.contracts.request import IdentityStatus
-from olx_finance.contracts.retrieval import IssueKind, Quality, SourceState
+from olx_finance.contracts.retrieval import CoverageStatus, IssueKind, Quality, SourceState
+from olx_finance.contracts.verification import IdentificationStatus
 from olx_finance.output.templates import (
     OutputViolation,
     PaymentFacts,
@@ -25,6 +26,8 @@ from tests.p1b.helpers import (
     DIRECTORY,
     by_protocol,
     candidate,
+    coverage,
+    fact,
     interpretation,
     issue,
     make_request,
@@ -101,6 +104,106 @@ def test_payroll_only_rh_or_financas(department, expected):
     decision, *_ = run(make_request(department=department), by_protocol(), ret)
     assert decision.action == expected
     assert decision.rule == "RN01"
+
+
+@pytest.fixture
+def rival_with_prior_gap():
+    target = candidate(occurrences=(occurrence(center="CC-RH-02"),))
+    prior = occurrence("old", "SYN-2", amount_cents=fact(None, Quality.ORIGINAL_EMPTY, ""))
+    # Mesmo módulo, mas sinal oposto à menção explícita do pedido.
+    latest = occurrence("latest", "SYN-2", cents=-15000, copy=2)
+    gap = issue("old-amount", IssueKind.INVALID_FIELD, "protocolo:SYN-2", ("amount_cents",))
+    gap = gap.model_copy(update={"source": prior.source})
+    rival = candidate("c2", (prior, latest), protocol="SYN-2", issue_ids=(gap.issue_id,))
+    request = make_request("Comprovante de +150,00 em 20/11/2026.", department="RH")
+    interp = interpretation(mention(Clue.AMOUNT, "+150,00"), mention(Clue.DATE, "20/11/2026"))
+    return request, interp, target, rival, gap
+
+
+@pytest.mark.parametrize("department,action", [("RH", A.SEND), ("Vendas", A.ESCALATE)])
+def test_refutes_rival_using_valid_latest_and_dismissible_prior_gap(
+    rival_with_prior_gap, department, action
+):
+    request, interp, target, rival, gap = rival_with_prior_gap
+    ret = retrieval([target, rival], [gap])
+    decision, identified, _ = run(make_request(request.text, department=department), interp, ret)
+    assert identified.status == IdentificationStatus.IDENTIFIED
+    assert identified.plausible_candidate_ids == (target.candidate_id,)
+    assert decision.action == action and decision.rule == "RN01"
+    assert ret.candidates[1].occurrences == rival.occurrences and ret.issues == (gap,)
+
+
+def test_rival_with_genuinely_unknown_amount_stays_plausible(rival_with_prior_gap):
+    request, interp, target, rival, gap = rival_with_prior_gap
+    incomplete = rival.model_copy(update={"occurrences": rival.occurrences[:1]})
+    decision, identified, _ = run(request, interp, retrieval([target, incomplete], [gap]))
+    assert identified.plausible_candidate_ids == ("c1", "c2")
+    assert gap.issue_id in identified.gap_ids and decision.action != A.SEND
+
+
+@pytest.mark.parametrize("register_conflict", [False, True])
+def test_rival_with_divergent_valid_copies_stays_plausible(rival_with_prior_gap, register_conflict):
+    request, interp, target, rival, gap = rival_with_prior_gap
+    other = occurrence("also-old", "SYN-2", cents=-12000)
+    issues = [gap]
+    if register_conflict:
+        # A associação por escopo também protege conflitos não anexados ao candidato.
+        issues.append(
+            issue("conflict", IssueKind.MATERIAL_CONFLICT, "protocolo:SYN-2", ("amount_cents",))
+        )
+    rival = rival.model_copy(update={"occurrences": (*rival.occurrences, other)})
+    decision, identified, _ = run(request, interp, retrieval([target, rival], issues))
+    assert identified.plausible_candidate_ids == ("c1", "c2")
+    assert identified.conflict_ids == (("conflict",) if register_conflict else ())
+    assert decision.action != A.SEND
+
+
+def test_invalid_second_copy_cannot_refute_rival_using_first(rival_with_prior_gap):
+    request, interp, target, rival, gap = rival_with_prior_gap
+    valid_first = occurrence("old", "SYN-2", cents=-15000)
+    invalid_second = occurrence("latest", "SYN-2", cents=None, copy=2)
+    gap = gap.model_copy(update={"source": invalid_second.source})
+    rival = rival.model_copy(update={"occurrences": (valid_first, invalid_second)})
+    decision, identified, _ = run(request, interp, retrieval([target, rival], [gap]))
+    assert identified.plausible_candidate_ids == ("c1", "c2")
+    assert gap.issue_id in identified.gap_ids and decision.action != A.SEND
+
+
+def test_prior_gap_refutation_preserves_relevant_auxiliary(rival_with_prior_gap):
+    request, interp, target, rival, gap = rival_with_prior_gap
+    source = occurrence("aux", protocol=None, state=SourceState.QUARANTINED)
+    auxiliary_gap = issue("aux", IssueKind.INVALID_FIELD, fields=("protocol",)).model_copy(
+        update={"source": source.source}
+    )
+    auxiliary = candidate("aux", (source,), protocol=None, issue_ids=("aux",))
+    ret = retrieval([target, rival, auxiliary], [gap, auxiliary_gap])
+    decision, identified, _ = run(request, interp, ret)
+    assert identified.plausible_candidate_ids == ("c1",)
+    assert identified.gap_ids == ("aux",) and decision.action == A.ESCALATE
+
+
+def test_documentary_extraction_conflict_remains_a_blocker(rival_with_prior_gap):
+    request, interp, target, rival, gap = rival_with_prior_gap
+    source = rival.occurrences[1].source.model_copy(update={"state": SourceState.QUARANTINED})
+    document = issue(
+        "doc", IssueKind.UNPARSED_FRAGMENT, "documental", ("valor", "extracao_divergente")
+    ).model_copy(update={"source": source})
+    decision, identified, _ = run(request, interp, retrieval([target, rival], [gap, document]))
+    assert identified.plausible_candidate_ids == ("c1", "c2")
+    assert "doc" in identified.gap_ids and decision.action != A.SEND
+
+
+def test_incomplete_required_lookup_never_sends(rival_with_prior_gap):
+    request, interp, target, rival, gap = rival_with_prior_gap
+    lookup_gap = issue("lookup", IssueKind.LOOKUP_FAILURE)
+    ret = retrieval(
+        [target, rival],
+        [gap, lookup_gap],
+        covs=(coverage(status=CoverageStatus.PENDING, issue_ids=("lookup",)),),
+    )
+    decision, identified, _ = run(request, interp, ret)
+    assert "lookup" in identified.gap_ids and not identified.proven_boundary
+    assert decision.action != A.SEND
 
 
 def test_financas_has_no_privilege_over_other_areas_centers():
