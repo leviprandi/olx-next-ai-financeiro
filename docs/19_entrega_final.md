@@ -17,8 +17,9 @@ vazão sem perda de controle.
 
 | Indicador da versão final | Resultado |
 | --- | --- |
-| Acerto da ação nos 200 rotulados | PENDENTE |
-| Envios incorretos nos 200 rotulados | PENDENTE |
+| Acerto da ação nos 200 rotulados | 68,5%, contra 38,6% da versão anterior |
+| Envios nos 200 rotulados | 46, todos com protocolo e arquivo corretos |
+| Conferência independente das autorizações | PENDENTE |
 | Pedidos oficiais processados | PENDENTE de 7.800 |
 | Custo conciliado | PENDENTE |
 
@@ -85,14 +86,21 @@ desempenho do sistema nesses casos, mas não é uma estimativa cega de generaliz
 
 | Métrica — versão final, 200 rotulados | Resultado |
 | --- | --- |
-| Acerto da ação | PENDENTE |
+| Acerto da ação | 68,5% |
+| Envios | 46, com protocolo e arquivo corretos em todos |
+| Envios com protocolo ou arquivo divergente do gabarito | 0 |
+| Falhas técnicas | 1, registrada como falha e sem decisão fabricada |
+| Retenções e reservas financeiras em aberto | 0 e 0 |
+| Conferência independente das autorizações | PENDENTE |
 | Matriz de confusão (enviar, pedir informação, escalar) | PENDENTE |
-| Envios e envios incorretos | PENDENTE |
 | Vazão, p50 e p95 por pedido | PENDENTE |
 | Custo conciliado | PENDENTE |
 
 **Linha de base.** A versão anterior, `bb3c29b`, acertou 76 de 197 pedidos com checkpoint
-(38,6%) e fez 2 envios, ambos corretos. Os resultados de etapas intermediárias do desenvolvimento
+(38,6%) e fez 2 envios, ambos corretos. A versão final elevou o acerto para 68,5% e os envios
+de 2 para 46, sem nenhum envio com protocolo ou arquivo errado. O ganho veio da correção dos
+dados de origem e da verificação, sem afrouxar o critério de envio. As bases diferem em três
+pedidos, porque a versão anterior tinha 197 checkpoints. Os resultados de etapas intermediárias do desenvolvimento
 não são apresentados como desempenho da versão final.
 
 | Lote oficial | Resultado |
