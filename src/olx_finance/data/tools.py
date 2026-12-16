@@ -163,6 +163,7 @@ class BoundFinancialTools:
             ids, defects = documentary.collect(
                 db,
                 targets,
+                groups=documentary.make_groups(db, criteria, self.result.candidates),
                 fields=frozenset(args.campos),
                 expand=True,
                 already_covered=(

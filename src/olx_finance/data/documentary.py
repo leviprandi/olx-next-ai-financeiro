@@ -285,7 +285,7 @@ def make_groups(db, criteria, candidates):
     requested = make_targets(db, criteria, ())
     groups.append(
         Targets(
-            frozenset(),
+            requested.protocols,
             frozenset(requested.suppliers | names(requested.tax_ids)),
             requested.tax_ids,
             requested.amounts,
@@ -344,6 +344,11 @@ def collect(db, targets, *, fields=None, already_covered=(), expand=False, group
     if expand:
         terms.update(expanded_names(targets, fields))
     group_keys = [group.keys() for group in groups] if groups else [terms]
+    if groups and expand:
+        for group, keys in zip(groups, group_keys):
+            keys.update(expanded_names(group, fields))
+    # Protocolo só promove se for o próprio ou um protocolo pedido, não o de outro pagamento.
+    requested_protocols = {protocol_key(item) for item in groups[-1].protocols} if groups else None
     multiword = {key: field for key, field in terms.items() if " " in key}
     for (
         file_id,
@@ -390,7 +395,15 @@ def collect(db, targets, *, fields=None, already_covered=(), expand=False, group
         )
         # Promoção exige protocolo no fragmento ou coerência com as pistas do pedido; um
         # grupo de outro pagamento apenas justifica investigar, nunca cria candidato.
-        if candidate and protocol and (protocol_hit or (coherent(group_keys[-1]) and consistent)):
+        promoting_protocol = protocol_hit and (
+            requested_protocols is None
+            or bool(by_field["protocolo"] & (requested_protocols | {protocol_key(protocol or "")}))
+        )
+        if (
+            candidate
+            and protocol
+            and (promoting_protocol or (coherent(group_keys[-1]) and consistent))
+        ):
             ids.add(candidate)
         if (file_id, locator) in covered:
             continue

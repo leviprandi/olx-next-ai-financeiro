@@ -4,7 +4,7 @@
 from datetime import date
 
 from olx_finance.contracts.interpretation import Clue
-from olx_finance.contracts.retrieval import CoverageStatus, IssueKind, SourceRef, SourceState
+from olx_finance.contracts.retrieval import IssueKind, Quality, SourceRef, SourceState
 from olx_finance.contracts.verification import IdentificationStatus
 from olx_finance.data import documentary
 from olx_finance.data.query import Range
@@ -12,6 +12,7 @@ from olx_finance.data.retrieval import Criterion, SQLiteRetrieval
 from tests.p1b.helpers import by_protocol as by_protocol_clue
 from tests.p1b.helpers import (
     candidate,
+    fact,
     interpretation,
     issue,
     make_request,
@@ -106,10 +107,69 @@ def test_evidencia_de_outro_pagamento_nao_vira_candidato_plausivel(dataset):  # 
     assert ids_request == ids_old  # pistas do pedido coerentes e consistentes ainda promovem
 
 
-def test_protocolo_pedido_em_fragmento_continua_promovendo(store):
+def test_protocolo_pedido_em_fragmento_continua_promovendo(dataset):
+    store = rebuilt(
+        dataset,
+        {
+            "comprovantes/txt/coluna-extra.txt": HEADER
+            + ";extra\n"
+            + line(ALIEN, amount="-321,90", date="11/10/2026")
+            + ";"
+            + P2
+        },
+    )
     request, interpreted = search(clue(Clue.PROTOCOL, P2))
     result = SQLiteRetrieval(store, document_search=True).retrieve(request, interpreted)
-    assert coverage(result, "documental").status == CoverageStatus.EXECUTED
+    report = coverage(result, "documental")
+    recovered = {c.candidate_id: c for c in result.candidates}
+    assert ALIEN in {c.protocol for c in recovered.values()}
+    assert any(recovered[i].protocol == ALIEN for i in report.candidate_ids)
+
+
+def test_protocolo_de_outro_pagamento_recuperado_nao_promove(dataset):
+    store = rebuilt(
+        dataset,
+        {
+            "comprovantes/txt/cita-outro.txt": HEADER
+            + ";extra\n"
+            + line(ALIEN, amount="-321,90", date="11/10/2026")
+            + ";"
+            + P1
+        },
+    )
+    pooled = documentary.Targets(
+        frozenset({P1, P2}), frozenset(), frozenset(), frozenset(), frozenset()
+    )
+    with store.read() as db:
+        groups = documentary.make_groups(db, (Criterion("protocol", (P2,)),), ())
+        old, _ = documentary.collect(db, pooled)
+        new, _ = documentary.collect(db, pooled, groups=groups)
+    assert len(old - new) == 1  # o candidato alheio saiu; P1 e P2 seguem pelo protocolo próprio
+
+
+def test_ferramenta_investigativa_usa_grupos_por_pagamento():
+    import inspect
+
+    from olx_finance.data import tools
+
+    assert "groups=documentary.make_groups" in inspect.getsource(tools.BoundFinancialTools)
+
+
+def test_fragmento_de_candidato_com_extracao_suspeita_continua_bloqueando():
+    suspect_fact = occurrence(
+        "o2", protocol="SYN-2", supplier="forn-b", day=date(2026, 10, 1), cents=999
+    ).model_copy(update={"amount_cents": fact(None, Quality.INVALID, "9x9")})
+    cases = {
+        "com_defeito_registrado": candidate(
+            "c2", (suspect_fact,), protocol="SYN-2", issue_ids=("e1",)
+        ),
+        "campo_critico_invalido": candidate("c2", (suspect_fact,), protocol="SYN-2"),
+    }
+    for other in cases.values():
+        issues = [fragment(("fornecedor", "valor")), issue("e1", fields=("amount_cents",))]
+        ret = retrieval([candidate(), other], issues)
+        result = verifier.verify(make_request(), by_protocol_clue(), ret)
+        assert result.status == S.INCONCLUSIVE_DEFECT, result
 
 
 def other_payment():

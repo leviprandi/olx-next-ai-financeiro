@@ -221,7 +221,15 @@ def _alien_fragment(issue: DataIssue, excluded: list[PaymentCandidate]) -> bool:
         return False
     key = (issue.source.file_id, issue.source.position)
     return any(
-        (o.source.file_id, o.source.position) == key and o.source.state != SourceState.QUARANTINED
+        (o.source.file_id, o.source.position) == key
+        # A incompatibilidade só é prova se a extração do candidato é íntegra: sem defeito
+        # registrado, sem fonte em quarentena e com os campos críticos presentes.
+        and not candidate.issue_ids
+        and all(
+            x.source.state != SourceState.QUARANTINED
+            and all(_present(getattr(x, name)) for name in CRITICAL_FIELDS)
+            for x in candidate.occurrences
+        )
         for candidate in excluded
         for o in candidate.occurrences
     )
