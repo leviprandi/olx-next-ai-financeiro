@@ -10,7 +10,7 @@ proibidos=$(grep -iE '\.(csv|xlsx|xls|eml|db|sqlite3?|log|zip|gguf|safetensors|p
   | grep -vxE 'entrega/predicoes(-oficial\.PARCIAL)?\.csv' || true)
 [[ -z "$proibidos" ]] || falha "arquivos de dados versionados: $proibidos"
 grep -qxE 'entrega/predicoes(-oficial\.PARCIAL)?\.csv' <<<"$arquivos" || falha "CSV de predições ausente"
-if git grep -nIE 'sk-or-v1-[A-Za-z0-9_-]{20,}|sk-ant-|ghp_[A-Za-z0-9]{20}|BEGIN [A-Z ]*PRIVATE KEY' -- . \
+if git grep -nIE 'sk-or-v1-[A-Za-z0-9_-]{20,}|sk-ant-|ghp_[A-Za-z0-9]{20}|BEGIN [A-Z ]*PRIVATE KEY' -- . ':!scripts/checar_publicacao.sh' \
   | grep -v 'fullmatch\|"a" \* 30'; then falha "possível segredo versionado"; fi
 ! grep -n 'PENDENTE' docs/19_entrega_final.md || falha "métricas PENDENTE em docs/19_entrega_final.md"
 git log --oneline -1
