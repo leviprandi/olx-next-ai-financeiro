@@ -1,6 +1,6 @@
 """Conferência independente das autorizações dos envios (regras de folha e da área dona).
 
-Relê ``centros_de_custo.xlsx`` com openpyxl e reaplica as regras sem usar
+Lê ``centros_de_custo.xlsx`` pelo leitor cadastral da ingestão e reaplica as regras sem usar
 ``olx_finance.policy``. Do agente usa só o remetente assertado pelo canal e o centro efetivo
 registrado na auditoria, limitação declarada no resumo. Grava o CSV privado
 ``Id_pedido,Protocolo,autorizacao`` e imprime apenas agregados.
@@ -16,8 +16,6 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-from openpyxl import load_workbook
-
 PAYROLL_CENTER = "CCRH02"
 PAYROLL_AREAS = {"rh", "financas"}
 
@@ -31,50 +29,41 @@ def center_key(value) -> str:
     return "".join(ch for ch in text(value) if ch.isalnum()).upper()
 
 
-def label(value) -> str:
-    return " ".join("".join(ch if ch.isalnum() else " " for ch in text(value)).split())
+def catalog_rows(path: Path) -> dict[str, list[dict]]:
+    """Classifica as abas pelo leitor cadastral da ingestão, sem a política de autorização.
 
+    A precedência documentada é solicitantes (e-mail ou Slack mais área), fornecedores
+    (CNPJ mais nome) e centros (centro mais área), com o cabeçalho detectado em qualquer linha.
+    """
+    from olx_finance.data.catalog import catalog
 
-ALIASES = {
-    "c": {"centro de custo", "centro", "cc", "c custo", "codigo centro"},
-    "a": {"area dona", "area", "area proprietaria", "departamento", "area solicitante"},
-    "e": {"e mail", "email", "email solicitante"},
-    "s": {"id slack", "slack", "slack id", "usuario slack", "slack user id", "id usuario slack"},
-}
-
-
-def sheet_rows(workbook, required: set[str], optional: set[str] = frozenset()) -> list[dict]:
-    """Escolhe a única planilha cujo cabeçalho tem as colunas exigidas; ambiguidade aborta."""
-    found = []
-    for sheet in workbook.worksheets:
-        rows = sheet.iter_rows(values_only=True)
-        header = [label(cell) for cell in next(rows, ())]
-        index = {}
-        for key in required | optional:
-            hits = [pos for pos, name in enumerate(header) if name in ALIASES[key]]
-            if len(hits) == 1:
-                index[key] = hits[0]
-        if required <= index.keys() and (not optional or optional & index.keys()):
-            found.append([{k: row[p] for k, p in index.items()} for row in rows if any(row)])
-    if len(found) != 1:
-        raise SystemExit(f"planilha não identificada sem ambiguidade: {sorted(required)}")
-    return found[0]
+    rows: dict[str, list[dict]] = {"centers": [], "requesters": []}
+    for row in catalog(path.read_bytes()):
+        if row.kind in rows and row.values:
+            rows[row.kind].append(row.values)
+    if not rows["centers"] or not rows["requesters"]:
+        raise SystemExit("cadastro sem centros ou sem solicitantes")
+    return rows
 
 
 def main(root: Path, snapshot: Path, execution: Path, out: Path) -> None:
     from evaluation.pacote2 import scan_requests
     from olx_finance.execution.integration import load_readonly_snapshot
 
-    workbook = load_workbook(root / "centros_de_custo.xlsx", read_only=True, data_only=True)
+    rows = catalog_rows(root / "centros_de_custo.xlsx")
     owners: dict[str, set[str]] = {}
-    for row in sheet_rows(workbook, {"c", "a"}):
-        owners.setdefault(center_key(row["c"]), set()).add(text(row["a"]))
+    for row in rows["centers"]:
+        owners.setdefault(center_key(row["center"]), set()).add(text(row["department"]))
     areas: dict[str, set[str]] = {}
-    people = sheet_rows(workbook, {"a"}, {"e", "s"})
-    for row in people:
-        for ident in (row.get("e"), row.get("s")):
+    for row in rows["requesters"]:
+        for ident in (row.get("email"), row.get("slack")):
             if text(ident):
-                areas.setdefault(text(ident), set()).add(text(row["a"]))
+                areas.setdefault(text(ident), set()).add(text(row["department"]))
+    print(
+        json.dumps(
+            {"centros_cadastrados": len(owners), "identificadores_de_solicitantes": len(areas)}
+        )
+    )
 
     requests, _, _ = scan_requests(root, load_readonly_snapshot(snapshot))
     db = sqlite3.connect(f"file:{execution}?mode=ro", uri=True)
