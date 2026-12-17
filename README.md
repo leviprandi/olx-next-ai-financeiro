@@ -20,6 +20,11 @@ desenvolvimento, então a avaliação não é cega.
 
 Detalhes em [entrega final](docs/19_entrega_final.md).
 
+Resultados complementares: depois da entrega original, o processamento dos 7.800 pedidos
+oficiais foi concluído. O CSV completo está em `entrega/predicoes.csv`. A distribuição das
+decisões não é medida de acerto, porque esses pedidos não têm gabarito. Detalhes em
+[resultados complementares](docs/20_resultados_complementares.md).
+
 ## Reprodução
 
 Use Python 3.14.11 e o lockfile do projeto.
@@ -52,5 +57,6 @@ obrigatórias e a política de decisão seguem ativas com quatro workers.
 | Qualidade dos dados | [Correção financeira](docs/14_pacote_2c_correcao_financeira.md) e [validação do candidato](docs/18_validacao_candidato_final.md). As métricas desta versão dependem do replay privado. |
 | Predições | `entrega/`, com o CSV inspecionado e o manifesto. A cobertura e a limitação estão na [entrega final](docs/19_entrega_final.md). |
 | Entrega final | [Estado, métricas e limitações](docs/19_entrega_final.md). |
+| Resultados complementares | [Conclusão posterior do lote oficial](docs/20_resultados_complementares.md), com o CSV completo em `entrega/predicoes.csv`. |
 | Registro de IA | [Registro de uso de IA](docs/08_registro_uso_ia.md). |
 | Custos | [Experimentos](docs/06_experimentos.md) e o relatório com contabilidade conciliada da avaliação privada desta versão. |
